@@ -11,8 +11,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 func TestThreadDetailPreservesNewerEvents(t *testing.T) {

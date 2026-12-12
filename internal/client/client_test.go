@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/server"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/server"
 )
 
 func newTestClient(t *testing.T) (*Client, *server.Server) {
@@ -37,11 +37,13 @@ func newTestClient(t *testing.T) (*Client, *server.Server) {
 }
 
 func TestParsePairing(t *testing.T) {
-	url, token, ok := ParsePairing("t3go://pair?url=http://127.0.0.1:4870&token=abc")
-	if !ok || url != "http://127.0.0.1:4870" || token != "abc" {
-		t.Fatalf("pair = %q %q %v", url, token, ok)
+	for _, scheme := range []string{"roam", "t3go"} {
+		address, token, ok := ParsePairing(scheme + "://pair?url=http://127.0.0.1:4870&token=abc")
+		if !ok || address != "http://127.0.0.1:4870" || token != "abc" {
+			t.Fatalf("%s pair = %q %q %v", scheme, address, token, ok)
+		}
 	}
-	c := New("t3go://pair?url=example.test:4870&token=abc", "")
+	c := New("roam://pair?url=example.test:4870&token=abc", "")
 	if c.BaseURL != "http://example.test:4870" || c.Token != "abc" {
 		t.Fatalf("client = %q %q", c.BaseURL, c.Token)
 	}

@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/provider"
-	"github.com/tk/t3go/internal/relay"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/provider"
+	"github.com/tk103331/roam/internal/relay"
 )
 
 func TestRouteAuthorizationRejectionDoesNotTryOtherRoutes(t *testing.T) {
@@ -302,12 +302,12 @@ func (r *deliveryRunner) Run(_ context.Context, _ provider.Turn, sink provider.S
 func TestMultiRoutePairingRoundTrip(t *testing.T) {
 	q := url.Values{"url": {"https://relay.example/e/id"}, "token": {"access-token"},
 		"direct": {"http://192.168.1.2:4870"}, "environment": {"id"}, "key": {"public-key"}}
-	p, err := PairingProfile("t3go://pair?"+q.Encode(), "")
+	p, err := PairingProfile("roam://pair?"+q.Encode(), "")
 	if err != nil || len(p.Routes) != 2 || p.Routes[0].Kind != "direct" || p.Routes[1].Kind != "relay" || p.Token != "access-token" {
 		t.Fatalf("pairing = %#v, %v", p, err)
 	}
 	q.Del("key")
-	if _, err := PairingProfile("t3go://pair?"+q.Encode(), ""); err == nil {
+	if _, err := PairingProfile("roam://pair?"+q.Encode(), ""); err == nil {
 		t.Fatal("unpinned multi-route pairing accepted")
 	}
 }

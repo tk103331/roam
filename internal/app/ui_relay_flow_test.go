@@ -13,15 +13,15 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/relay"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/relay"
 )
 
 // Use the real account service, signed environment registration, reverse
 // tunnel and environment APIs. Only the model provider is deterministic.
 func TestUIRelayAccountToConversation(t *testing.T) {
-	t.Setenv("T3GO_SERVER_BIN", filepath.Join(t.TempDir(), "no-bundled-server"))
+	t.Setenv("ROAM_SERVER_BIN", filepath.Join(t.TempDir(), "no-bundled-server"))
 	hub, err := relay.New(t.TempDir(), "local-flow-administrator-token")
 	if err != nil {
 		t.Fatal(err)
@@ -163,6 +163,12 @@ func TestUIRelayAccountToConversation(t *testing.T) {
 	}
 	if !remote.tt.HasText(i18n.T("Discovered environments")) {
 		t.Fatal("account dialog does not show its discovered environments")
+	}
+	transport := connected.client()
+	mgr.refreshRelayAccount(false)
+	remote.wait(t, 10*time.Second, func() bool { return !mgr.accountBusy }, "Relay account refresh")
+	if connected.connecting || connected.client() != transport {
+		t.Fatal("refreshing the account restarted a healthy environment connection")
 	}
 	openLabel := i18n.T("Open environment") + " " + mgr.environmentNames()[srv.Identity.ID]
 	if err := remote.tt.Click(openLabel); err != nil {

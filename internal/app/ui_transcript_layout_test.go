@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // Render the real message view: a one-line message must stay one line

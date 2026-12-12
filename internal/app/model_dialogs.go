@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // pickAgentCommand inserts a skill or custom command, asking for a
@@ -785,7 +785,7 @@ func (s *Session) setDiffSplit(split bool) {
 func patchDiffError(err error) string {
 	var api *client.APIError
 	if errors.As(err, &api) && api.Status == http.StatusNotFound && api.Code == "" {
-		return i18n.T("This environment's server does not support commit diffs yet. Update T3Go on the environment.")
+		return i18n.T("This environment's server does not support commit diffs yet. Update Roam on the environment.")
 	}
 	return friendlyError(err)
 }

@@ -1,11 +1,15 @@
 package app
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // TestUIEnvironmentCredentialsAndAlias opens the environments section of
@@ -75,6 +79,192 @@ func TestUIEnvironmentCredentialsAndAlias(t *testing.T) {
 	}
 	if !tester.tt.HasText(i18n.T("Enter the environment token.")) {
 		t.Fatalf("the token dialog did not report the empty token: %v", tester.tt.Texts())
+	}
+}
+
+func TestUIAddAndForgetEnvironment(t *testing.T) {
+	for _, size := range []struct {
+		name          string
+		width, height int
+	}{{"desktop", 1100, 760}, {"mobile", 390, 700}} {
+		t.Run(size.name, func(t *testing.T) {
+			_, first, firstConfig := startEnv(t)
+			secondServer, second, secondConfig := startEnv(t)
+			tester, session := startAppAt(t, first, firstConfig, size.width, size.height, nil)
+			tester.wait(t, 5*time.Second, func() bool { return session.connected }, "first environment")
+			m := tester.manager
+			click := func(label string) {
+				t.Helper()
+				tester.pump()
+				if err := tester.tt.Click(i18n.T(label)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			openSettings := func() {
+				session.openSettings()
+				if size.name == "mobile" {
+					session.openMobileSettingsSection("environments")
+				} else {
+					session.setSettingsSection("environments")
+				}
+			}
+			openSettings()
+			click("Add environment")
+			tester.pump()
+			pending := m.pending
+			if pending == nil || !tester.tt.HasText(i18n.T("Server address")) {
+				t.Fatal("add environment did not open its form")
+			}
+			click("Cancel")
+			if m.pending != nil || pending.lifetime.Err() == nil {
+				t.Fatal("cancel did not dispose the pending session")
+			}
+			openSettings()
+			click("Add environment")
+			click("Server address")
+			tester.tt.Type(second.URL)
+			click("Token")
+			tester.tt.Type(secondConfig.Token)
+			click("Connect")
+			id := secondServer.Identity.ID
+			tester.wait(t, 5*time.Second, func() bool { return m.sessions[id] != nil && m.sessions[id].connected }, "second environment")
+			if m.active != session || m.pending != nil {
+				t.Fatal("adding an environment changed the active workspace or left the form open")
+			}
+			added := m.sessions[id]
+			openSettings()
+			click("Set as default")
+			if m.defaultID != id || m.active != session {
+				t.Fatal("setting the default changed the active environment or did not apply")
+			}
+			saved := newManagerForTest(tester.post, m.store)
+			if saved.defaultID != id || saved.current != session.profile.ID {
+				t.Fatal("default and active environments were not persisted independently")
+			}
+			added.openCredentials()
+			tester.pump()
+			if !tester.tt.HasText(i18n.T("Environment token")) || m.active != session {
+				t.Fatal("opening another environment's credentials switched workspaces or did not open the dialog")
+			}
+			click("Cancel")
+
+			added.drafts["thread"] = "keep me"
+			m.forgetID, m.forgetOpen = id, true
+			click("Cancel")
+			if m.sessions[id] != added {
+				t.Fatal("cancel removed the environment")
+			}
+			m.forgetID, m.forgetOpen = id, true
+			click("Forget")
+			added.post(func() { t.Error("callback ran for a forgotten session") })
+			tester.pump()
+			if m.sessions[id] != nil || m.find(id).ID != "" {
+				t.Fatal("the forgotten environment is still saved")
+			}
+			if _, ok := added.store.GetItem("token"); ok {
+				t.Fatal("forget kept the saved token")
+			}
+			if draft, _ := added.store.GetItem("drafts"); draft != `{"thread":"keep me"}` {
+				t.Fatalf("forget changed the saved draft: %q", draft)
+			}
+		})
+	}
+}
+
+func TestInvalidReplacementTokenKeepsConnection(t *testing.T) {
+	_, ts, cfg := startEnv(t)
+	tester, session := startApp(t, ts, cfg, nil)
+	tester.wait(t, 5*time.Second, func() bool { return session.connected }, "environment")
+	before := session.client()
+	session.openCredentials()
+	session.credentialToken = "invalid-replacement-token"
+	session.updateCredentials()
+	tester.wait(t, 5*time.Second, func() bool { return session.credentialError != "" }, "replacement token rejection")
+	if session.client() != before || !session.settingsConnectionReady() || session.profile.Token != cfg.Token {
+		t.Fatal("a rejected replacement token changed the working connection")
+	}
+}
+
+func TestDirectRouteRejectionKeepsHealthyRelay(t *testing.T) {
+	server, ts, cfg := startEnv(t)
+	direct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/state" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		server.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(direct.Close)
+	tester, session := startApp(t, ts, cfg, nil)
+	tester.wait(t, 5*time.Second, func() bool { return session.connected }, "healthy environment")
+	profile := session.profile
+	profile.Routes = []client.Route{{URL: ts.URL, Kind: "relay"}, {URL: direct.URL, Kind: "direct"}}
+	tester.manager.update(profile)
+	session.routeRecovery.enter(time.Now().Add(-relayResidence), "relay")
+	before := session.client()
+	session.tryAlternateRoute(before, true)
+	if !session.routing {
+		t.Fatal("direct route probe did not start")
+	}
+	tester.wait(t, 5*time.Second, func() bool { return !session.routing }, "direct route rejection")
+	if session.client() != before || !session.settingsConnectionReady() {
+		t.Fatal("direct route rejection interrupted a healthy Relay connection")
+	}
+}
+
+func TestUIEnvironmentRouteChangeVerifiesIdentity(t *testing.T) {
+	server, original, cfg := startEnv(t)
+	other, _, _ := startEnv(t)
+	var receivedToken atomic.Bool
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			receivedToken.Store(true)
+		}
+		other.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(foreign.Close)
+	moved := httptest.NewServer(server.Handler())
+	t.Cleanup(moved.Close)
+	tester, session := startApp(t, original, cfg, nil)
+	tester.wait(t, 5*time.Second, func() bool { return session.connected }, "original address")
+	m := tester.manager
+	id := session.profile.ID
+	// The test transport binds to loopback, while this scenario edits a
+	// manually paired remote profile.
+	m.localID = ""
+	m.store.RemoveItem(localEnvironmentID)
+	profile := session.profile
+	profile.Legacy = false
+	m.update(profile)
+	session.drafts["thread"] = "keep this draft"
+	session.openSettings()
+	session.setSettingsSection("environments")
+	tester.pump()
+	if err := tester.tt.Click(i18n.T("Routes")); err != nil {
+		t.Fatal(err)
+	}
+	tester.pump()
+	if !tester.tt.HasText(i18n.T("In use")) || !tester.tt.HasText(original.URL) {
+		t.Fatal("route dialog does not show the active address")
+	}
+	editor := m.routeEditor
+	editor.address = foreign.URL
+	editor.removed[original.URL] = true
+	editor.preference = "direct-only"
+	editor.save()
+	tester.wait(t, 5*time.Second, func() bool { return editor.err != "" }, "wrong environment to be rejected")
+	if receivedToken.Load() || session.client().BaseURL != original.URL || len(session.profile.Routes) != 1 || session.profile.Routes[0].URL != original.URL {
+		t.Fatal("rejected edit sent credentials or changed the existing connection")
+	}
+	editor.address = moved.URL
+	editor.save()
+	tester.wait(t, 5*time.Second, func() bool { return !editor.open }, "verified address to be saved")
+	saved := newManagerForTest(tester.post, m.store).find(id)
+	if saved.Preference != "direct-only" || len(saved.Routes) != 1 || saved.Routes[0].URL != moved.URL || session.client().BaseURL != moved.URL {
+		t.Fatalf("the route edit did not persist: %#v", saved.Routes)
+	}
+	if m.active != session || m.sessions[id] != session || session.drafts["thread"] != "keep this draft" {
+		t.Fatal("changing the route replaced the workspace or its draft")
 	}
 }
 

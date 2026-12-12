@@ -1,4 +1,4 @@
-// Package config resolves T3Go's data directory, token and listen address.
+// Package config resolves Roam's data directory, token and listen address.
 package config
 
 import (
@@ -33,16 +33,31 @@ type Config struct {
 	ParentPID int
 }
 
-// HomeDir returns T3GO_HOME, or ~/.t3go.
+// Env returns a Roam setting, falling back to the original variable name.
+func Env(name string) string {
+	if value := strings.TrimSpace(os.Getenv("ROAM_" + name)); value != "" {
+		return value
+	}
+	return strings.TrimSpace(os.Getenv("T3GO_" + name))
+}
+
+// HomeDir chooses the configured directory or the default for this installation.
 func HomeDir() string {
-	if dir := strings.TrimSpace(os.Getenv("T3GO_HOME")); dir != "" {
+	if dir := Env("HOME"); dir != "" {
 		return dir
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".t3go"
+		return ".roam"
 	}
-	return filepath.Join(home, ".t3go")
+	dir := filepath.Join(home, ".roam")
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		legacy := filepath.Join(home, ".t3go")
+		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+			return legacy
+		}
+	}
+	return dir
 }
 
 // Load resolves the environment's paths and token.
@@ -66,7 +81,7 @@ func Load(home, listen string, noAuth bool) (Config, error) {
 	if noAuth && !isLoopback(listen) {
 		return Config{}, errors.New("config: --no-auth needs a loopback listen address")
 	}
-	token := strings.TrimSpace(os.Getenv("T3GO_TOKEN"))
+	token := Env("TOKEN")
 	if token == "" {
 		token, err = readOrCreateToken(filepath.Join(home, "token"))
 		if err != nil {
@@ -109,12 +124,21 @@ func TokenPath(home string) string { return filepath.Join(home, "token") }
 func UploadsDir(home string) string { return filepath.Join(home, "uploads") }
 
 // DBPath is the environment's SQLite file.
-func DBPath(home string) string { return filepath.Join(home, "t3go.sqlite") }
+func DBPath(home string) string {
+	path := filepath.Join(home, "roam.sqlite")
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		legacy := filepath.Join(home, "t3go.sqlite")
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
+	}
+	return path
+}
 
 // DataDirName is the app's directory name on each platform's data path.
 func DataDirName() string {
 	if runtime.GOOS == "windows" {
-		return "T3Go"
+		return "Roam"
 	}
-	return "t3go"
+	return "roam"
 }

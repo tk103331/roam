@@ -6,6 +6,7 @@
 package webstore
 
 import (
+	"strings"
 	"syscall/js"
 )
 
@@ -19,6 +20,41 @@ type Storage struct {
 // in.
 func New(prefix string) *Storage {
 	return &Storage{prefix: prefix}
+}
+
+// MigrateFrom copies missing entries from an earlier namespace once.
+func (s *Storage) MigrateFrom(prefix string) {
+	// Browsers can reject access to storage or writes that exceed the quota.
+	// If migration is interrupted, leave it pending so the next load can retry.
+	defer func() {
+		if cause := recover(); cause != nil {
+			if _, ok := cause.(js.Error); !ok {
+				panic(cause)
+			}
+		}
+	}()
+	store := js.Global().Get("localStorage")
+	if store.IsUndefined() || store.IsNull() {
+		return
+	}
+	marker := s.prefix + "migration:" + prefix
+	if !store.Call("getItem", marker).IsNull() {
+		return
+	}
+	var previousKeys []string
+	for i, count := 0, store.Get("length").Int(); i < count; i++ {
+		key := store.Call("key", i)
+		if key.Type() == js.TypeString && strings.HasPrefix(key.String(), prefix) {
+			previousKeys = append(previousKeys, key.String())
+		}
+	}
+	for _, key := range previousKeys {
+		dest := s.prefix + strings.TrimPrefix(key, prefix)
+		if value := store.Call("getItem", key); !value.IsNull() && store.Call("getItem", dest).IsNull() {
+			store.Call("setItem", dest, value.String())
+		}
+	}
+	store.Call("setItem", marker, "1")
 }
 
 // GetItem returns the value of a key.

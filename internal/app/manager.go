@@ -3,15 +3,15 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
+
+	"github.com/tk103331/roam/internal/config"
 )
 
 // Manager owns every environment session: the saved profiles, which one
@@ -31,15 +31,18 @@ type Manager struct {
 	profiles []client.EnvironmentProfile
 	// revision counts profile changes, so a view can cheaply notice that
 	// the environment list changed.
-	revision  int
-	current   string
-	defaultID string
-	adding    bool
-	migrating bool
-	app       *Session
-	sessions  map[string]*Session
-	active    *Session
-	pending   *Session
+	revision    int
+	current     string
+	defaultID   string
+	adding      bool
+	migrating   bool
+	app         *Session
+	sessions    map[string]*Session
+	active      *Session
+	pending     *Session
+	pendingOpen bool
+	forgetID    string
+	forgetOpen  bool
 
 	// localStarting is set while the packaged environment server starts,
 	// and localID names this machine's own environment once it answers.
@@ -60,6 +63,9 @@ type Manager struct {
 	// showEnvironments opens the list of saved environments above the
 	// workspace or the connection screen.
 	showEnvironments bool
+	credentialEnv    *Session
+	routeEditor      *environmentRouteEditor
+	environmentErr   string
 
 	accountOpen      bool
 	accountBusy      bool
@@ -115,6 +121,9 @@ func newManagerPost(win *mygo.Window, post func(func()), store appStorage) *Mana
 	if raw, ok := m.store.GetItem("environments:v1"); ok && json.Unmarshal([]byte(raw), &saved) == nil && saved.Version == 1 {
 		m.profiles = saved.Profiles
 		m.current, m.defaultID = saved.Active, saved.Default
+		if m.find(m.defaultID).ID == "" {
+			m.defaultID = ""
+		}
 		if m.find(m.current).ID == "" {
 			m.current = m.defaultID
 		}
@@ -227,7 +236,7 @@ func (m *Manager) start() {
 	// A client pointed at an environment from outside (scripts/dev.sh, a
 	// test harness) talks to that one, not to a saved environment whose
 	// address may no longer answer.
-	if strings.TrimSpace(os.Getenv("T3GO_SERVER")) != "" {
+	if config.Env("SERVER") != "" {
 		m.current = ""
 		m.app = m.newSession(client.EnvironmentProfile{})
 	} else {
@@ -262,14 +271,13 @@ func (m *Manager) addEnvironment() {
 	pending := m.newSession(client.EnvironmentProfile{})
 	m.adding = false
 	m.pending = pending
+	m.pendingOpen = true
 }
 
 func (m *Manager) closePending() {
 	pending := m.pending
-	if pending != nil {
-		pending.connectionAttempt++
-	}
 	m.pending = nil
+	m.pendingOpen = false
 	if pending != nil {
 		if m.sessions[pending.profile.ID] != pending && m.app != pending {
 			// TODO(view): the view layer owns closing a session's window;
@@ -290,6 +298,7 @@ func (m *Manager) register(s *Session, previous string) {
 	if m.pending == s {
 		// Keep the current conversation visible after adding an environment.
 		m.pending = nil
+		m.pendingOpen = false
 		if m.app == nil || (m.app.profile.ID == "" && !m.app.connected) {
 			previousApp := m.app
 			m.app, m.current = s, s.profile.ID
@@ -305,7 +314,7 @@ func (m *Manager) register(s *Session, previous string) {
 	m.revision++
 }
 
-func (m *Manager) remember(p client.EnvironmentProfile, previous string) error {
+func (m *Manager) remember(p client.EnvironmentProfile, previous string, keepSavedRoutes bool) error {
 	all := append([]client.EnvironmentProfile(nil), m.profiles...)
 	for _, old := range all {
 		if old.ID == p.ID || old.ID == previous {
@@ -316,7 +325,7 @@ func (m *Manager) remember(p client.EnvironmentProfile, previous string) error {
 				p.Preference = old.Preference
 			}
 			// Preserve only routes already paired to this same identity.
-			if old.PublicKey == p.PublicKey && p.PublicKey != "" {
+			if keepSavedRoutes && old.PublicKey == p.PublicKey && p.PublicKey != "" {
 				for _, route := range old.Routes {
 					found := false
 					for _, r := range p.Routes {
@@ -369,32 +378,38 @@ func (m *Manager) remember(p client.EnvironmentProfile, previous string) error {
 }
 
 func (m *Manager) forget(id string) {
-	if m.isLocalEnvironment(id) {
+	profile := m.find(id)
+	if profile.ID == "" || m.isLocalEnvironment(id) {
 		return
 	}
-	session := m.sessions[id]
-	if session != nil {
-		session.persistView()
-	}
-	var next []client.EnvironmentProfile
-	for _, p := range m.profiles {
-		if p.ID != id {
-			next = append(next, p)
-		} else {
-			s := environmentStorage{base: m.store, id: p.ID, legacy: p.Legacy}
-			s.RemoveItem("token")
-			s.RemoveItem("serverUrl")
+	if session := m.sessions[id]; session != nil {
+		if m.credentialEnv == session {
+			m.credentialEnv = nil
 		}
+		session.disposeEnvironmentSession()
 	}
 	delete(m.sessions, id)
+	for i, saved := range m.profiles {
+		if saved.ID == id {
+			m.profiles = append(m.profiles[:i:i], m.profiles[i+1:]...)
+			break
+		}
+	}
+	storage := environmentStorage{base: m.store, id: profile.ID, legacy: profile.Legacy}
+	storage.RemoveItem("token")
+	storage.RemoveItem("serverUrl")
 	if m.defaultID == id {
 		m.defaultID = ""
+		if len(m.profiles) > 0 {
+			m.defaultID = m.profiles[0].ID
+		}
 	}
 	if m.current == id {
 		m.app = nil
-		if len(next) > 0 {
-			m.activate(next[0].ID)
-		} else {
+		if m.defaultID != "" {
+			m.activate(m.defaultID)
+		}
+		if m.app == nil {
 			m.current = ""
 			m.adding = true
 			m.app = m.newSession(client.EnvironmentProfile{})
@@ -402,14 +417,8 @@ func (m *Manager) forget(id string) {
 			m.active = m.app
 		}
 	}
-	m.profiles = next
 	_ = m.save()
 	m.revision++
-	if session != nil {
-		// TODO(view): the view layer owns closing a session's window;
-		// the old client disposed the forgotten session's scope here.
-		session.disposeEnvironmentSession()
-	}
 }
 
 func (m *Manager) update(profile client.EnvironmentProfile) {
@@ -448,34 +457,13 @@ func (s *Session) persistView() {
 // IO. MyGo has no per-session scope to dispose: the view layer calls this
 // when it closes the session's window.
 func (s *Session) disposeEnvironmentSession() {
-	if s.draftSave != nil {
-		s.draftSave()
-		s.draftSave = nil
+	if s.cancelLifetime != nil {
+		s.cancelLifetime()
 	}
-	drafts := make(map[string]string)
-	for id, text := range s.drafts {
-		drafts[id] = text
+	s.saveEnvironmentSession()
+	if s.terminalHub != nil {
+		s.terminalHub.close()
 	}
-	id := s.selected
-	if id != "" {
-		if text := s.draft; strings.TrimSpace(text) != "" {
-			drafts[id] = text
-		} else {
-			delete(drafts, id)
-		}
-	}
-	if raw, err := json.Marshal(drafts); err == nil {
-		_ = s.store.SetItem("drafts", string(raw))
-	}
-	_ = s.store.SetItem("selectedThread", id)
-	// TODO(view): dictation (speech recognition) is not available in MyGo yet.
-	s.persistPendingMessages()
-	s.mu.Lock()
-	if s.streamCancel != nil {
-		s.streamCancel()
-		s.streamCancel = nil
-	}
-	s.mu.Unlock()
 }
 
 func (s *Session) saveEnvironmentSession() {
@@ -488,7 +476,7 @@ func (s *Session) saveEnvironmentSession() {
 	s.mu.Unlock()
 }
 
-func (s *Session) adoptEnvironment(p client.EnvironmentProfile, c *client.Client, st proto.State) error {
+func (s *Session) adoptEnvironment(p client.EnvironmentProfile, c *client.Client, st proto.State, keepSavedRoutes bool) error {
 	old := s.profile.ID
 	if st.EnvironmentID != "" {
 		p.ID, p.PublicKey = st.EnvironmentID, st.IdentityKey
@@ -503,7 +491,7 @@ func (s *Session) adoptEnvironment(p client.EnvironmentProfile, c *client.Client
 	}
 	p.Legacy = p.Legacy || s.profile.Legacy
 	if s.manager != nil {
-		if err := s.manager.remember(p, old); err != nil {
+		if err := s.manager.remember(p, old, keepSavedRoutes); err != nil {
 			return err
 		}
 		p = s.manager.find(p.ID)
@@ -545,7 +533,7 @@ func (s *Session) adoptEnvironment(p client.EnvironmentProfile, c *client.Client
 // tryAlternateRoute changes transport only after verifying the same environment.
 // It is called after a stream failure, never to replay a business mutation.
 func (s *Session) tryAlternateRoute(failed *client.Client, preferDirect bool) {
-	if s.routing || s.transportBlocked || len(s.profile.Routes) < 2 || s.profile.PublicKey == "" {
+	if s.routing || s.connecting || s.transportBlocked || len(s.profile.Routes) < 2 || s.profile.PublicKey == "" {
 		return
 	}
 	now := time.Now()
@@ -564,14 +552,14 @@ func (s *Session) tryAlternateRoute(failed *client.Client, preferDirect bool) {
 		next, st, err := client.ConnectEnvironment(ctx, p)
 		s.post(func() {
 			s.routing = false
-			if s.client() != failed || s.transportBlocked {
+			if s.client() != failed || s.connecting || s.transportBlocked {
 				return
 			}
 			if err != nil {
 				for _, route := range p.Routes {
 					s.routeRecovery.failed(time.Now(), route.URL)
 				}
-				if client.IsAuthorizationError(err) {
+				if !preferDirect && client.IsAuthorizationError(err) {
 					s.blockTransport(err)
 				}
 				return
@@ -611,19 +599,6 @@ func (s *Session) monitorDirect() {
 		}
 		s.monitorDirect()
 	})
-}
-
-func (s *Session) routeLabel() string {
-	c := s.client()
-	if c == nil {
-		return ""
-	}
-	for _, route := range s.profile.Routes {
-		if route.URL == c.BaseURL {
-			return fmt.Sprintf("%s · %s", route.Kind, c.BaseURL)
-		}
-	}
-	return c.BaseURL
 }
 
 func (s *Session) persistPendingMessages() error {
@@ -686,7 +661,11 @@ func (s *Session) blockTransport(err error) {
 	s.transportBlocked = true
 	s.queuePaused = true
 	s.offline = true
-	s.connErr = i18n.T("Environment access was rejected. Update the connection token before reconnecting. ") + friendlyError(err)
+	message := i18n.T("Environment access was rejected. Update the token to reconnect.")
+	if s.profile.AccountServer != "" {
+		message = i18n.T("Environment access was rejected. Check your Relay account.")
+	}
+	s.connErr = message + " " + friendlyError(err)
 	s.mu.Lock()
 	if s.streamCancel != nil {
 		s.streamCancel()
@@ -741,6 +720,18 @@ func (s *Session) connectionStatus() (string, string) {
 }
 
 func (s *Session) openCredentials() {
+	if s.connecting {
+		return
+	}
+	if s.manager != nil {
+		if current := s.manager.credentialEnv; current != nil && current != s {
+			if current.connecting {
+				return
+			}
+			current.closeCredentials()
+		}
+		s.manager.credentialEnv = s
+	}
 	s.credentialToken = ""
 	s.credentialError = ""
 	s.showCredentials = true
@@ -753,6 +744,9 @@ func (s *Session) closeCredentials() {
 	s.showCredentials = false
 	s.credentialToken = ""
 	s.credentialError = ""
+	if s.manager != nil && s.manager.credentialEnv == s {
+		s.manager.credentialEnv = nil
+	}
 }
 
 func (s *Session) updateCredentials() {
@@ -811,15 +805,17 @@ func (m *Manager) setAlias(id, alias string) {
 	m.update(profile)
 }
 
-// openEnvironmentCredentials opens the token dialog of an environment,
-// activating it so the dialog has a session to draw in.
-func (m *Manager) openEnvironmentCredentials(id string) {
-	session := m.sessions[id]
-	if session == nil {
-		return
+func (m *Manager) setDefaultEnvironment(id string) error {
+	if m.find(id).ID == "" || m.defaultID == id {
+		return nil
 	}
-	m.activate(id)
-	session.openCredentials()
+	previous := m.defaultID
+	m.defaultID = id
+	if err := m.save(); err != nil {
+		m.defaultID = previous
+		return err
+	}
+	return nil
 }
 
 // savedEnvironments is the storage record the client keeps.

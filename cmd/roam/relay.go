@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/relay"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/relay"
+	"github.com/tk103331/roam/internal/store"
 )
 
 type relayCredentials struct {
@@ -44,7 +44,7 @@ func relayPairing(credentials relayCredentials, token string) string {
 	if credentials.DirectURL != "" {
 		q.Set("direct", credentials.DirectURL)
 	}
-	return "t3go://pair?" + q.Encode()
+	return "roam://pair?" + q.Encode()
 }
 
 // cmdRelay explicitly registers this environment with a trusted, self-hosted hub.
@@ -64,11 +64,11 @@ func cmdRelay(args []string) int {
 	}
 	u, err := relay.ValidateURL(*address)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "t3go relay:", err)
+		fmt.Fprintln(os.Stderr, "roam relay:", err)
 		return 1
 	}
 	if u.Scheme != "https" && !*allowHTTP {
-		fmt.Fprintln(os.Stderr, "t3go relay: HTTPS required; use --allow-http only on a trusted network")
+		fmt.Fprintln(os.Stderr, "roam relay: HTTPS required; use --allow-http only on a trusted network")
 		return 1
 	}
 	if *direct != "" {
@@ -82,12 +82,12 @@ func cmdRelay(args []string) int {
 		tokenFile = strings.TrimSpace(*adminFile)
 	}
 	if tokenFile == "" {
-		fmt.Fprintln(os.Stderr, "t3go relay: a Relay user token file is required")
+		fmt.Fprintln(os.Stderr, "roam relay: a Relay user token file is required")
 		return 1
 	}
 	token, err := os.ReadFile(tokenFile)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "t3go relay: cannot read Relay token file")
+		fmt.Fprintln(os.Stderr, "roam relay: cannot read Relay token file")
 		return 1
 	}
 	cfg, err := config.Load(*home, "", false)
@@ -104,7 +104,7 @@ func cmdRelay(args []string) int {
 		method, target = http.MethodDelete, target+"/"+url.PathEscape(*revoke)
 	} else {
 		if _, err := os.Stat(filepath.Join(cfg.Home, "relay.json")); err == nil {
-			fmt.Fprintln(os.Stderr, "t3go relay: already configured; revoke the old binding before replacing relay.json")
+			fmt.Fprintln(os.Stderr, "roam relay: already configured; revoke the old binding before replacing relay.json")
 			return 1
 		} else if !os.IsNotExist(err) {
 			fmt.Fprintln(os.Stderr, err)
@@ -132,7 +132,7 @@ func cmdRelay(args []string) int {
 		}
 		if strings.TrimSpace(*userTokenFile) != "" {
 			if err := registration.Sign(identity.PrivateKey); err != nil {
-				fmt.Fprintln(os.Stderr, "t3go relay: could not sign environment registration")
+				fmt.Fprintln(os.Stderr, "roam relay: could not sign environment registration")
 				return 1
 			}
 		}
@@ -148,19 +148,19 @@ func cmdRelay(args []string) int {
 	httpClient := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "t3go relay: registration connection failed")
+		fmt.Fprintln(os.Stderr, "roam relay: registration connection failed")
 		return 1
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		fmt.Fprintf(os.Stderr, "t3go relay: server rejected request (%d)\n", resp.StatusCode)
+		fmt.Fprintf(os.Stderr, "roam relay: server rejected request (%d)\n", resp.StatusCode)
 		return 1
 	}
 	if *revoke != "" {
 		if saved, err := loadRelay(cfg.Home); err == nil && saved.EnvironmentID == *revoke &&
 			strings.TrimRight(saved.Server, "/") == strings.TrimRight(u.String(), "/") {
 			if err := os.Remove(filepath.Join(cfg.Home, "relay.json")); err != nil {
-				fmt.Fprintln(os.Stderr, "t3go relay: binding revoked, but could not remove local relay.json")
+				fmt.Fprintln(os.Stderr, "roam relay: binding revoked, but could not remove local relay.json")
 				return 1
 			}
 		}
@@ -169,7 +169,7 @@ func cmdRelay(args []string) int {
 	}
 	var registered relay.Registered
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&registered); err != nil || len(registered.ConnectToken) < 20 {
-		fmt.Fprintln(os.Stderr, "t3go relay: invalid registration response")
+		fmt.Fprintln(os.Stderr, "roam relay: invalid registration response")
 		return 1
 	}
 	credentials := relayCredentials{Server: u.String(), EnvironmentID: environmentID,
@@ -188,10 +188,10 @@ func cmdRelay(args []string) int {
 		}
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "t3go relay: could not save credentials; revoke the remote binding before registering again")
+		fmt.Fprintln(os.Stderr, "roam relay: could not save credentials; revoke the remote binding before registering again")
 		return 1
 	}
-	fmt.Println("Relay registered. Start this environment with: t3go serve --connect-relay")
+	fmt.Println("Relay registered. Start this environment with: roam serve --connect-relay")
 	fmt.Println(relayPairing(credentials, cfg.Token))
 	return 0
 }

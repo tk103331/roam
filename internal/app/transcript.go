@@ -12,9 +12,9 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/netimage"
 
-	"github.com/tk/t3go/internal/app/icons/lucide"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/app/icons/lucide"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // turnGroup is one run's messages, so a turn is spaced from the next

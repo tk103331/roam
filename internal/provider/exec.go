@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tk/t3go/internal/proc"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proc"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // procSpec is a provider process to start.

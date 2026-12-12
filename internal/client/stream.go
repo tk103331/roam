@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 var ErrResyncRequired = errors.New("environment snapshot must be reloaded")
@@ -36,7 +36,7 @@ func (c *Client) Stream(ctx context.Context, after int64, onEvent func(proto.Eve
 // stream with no business events. Callbacks run on the calling goroutine.
 func (c *Client) StreamWithReady(ctx context.Context, after int64, onReady func(), onEvent func(proto.Event), onError func(error)) error {
 	if c.BaseURL == "" {
-		return fmt.Errorf("t3go: no server URL")
+		return fmt.Errorf("roam: no server URL")
 	}
 	attempt := 0
 	for {

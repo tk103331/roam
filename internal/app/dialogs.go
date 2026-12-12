@@ -7,9 +7,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/app/icons/lucide"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/app/icons/lucide"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // modal leaves the content's spacing to dialogPanel. MyGo's default
@@ -124,7 +124,7 @@ func approvalDialog(c *ui.Context, s *Session) {
 					ui.Icon(c, lucide.X()).FontSize(15)
 					ui.Text(c, i18n.T("Deny"))
 				}).Clicked() {
-					s.resolveApproval(request.ID, false, i18n.T("Denied by the person running T3Go."))
+					s.resolveApproval(request.ID, false, i18n.T("Denied by the person running Roam."))
 				}
 				if ui.PrimaryButton(c, "").Label(i18n.T("Allow")).Children(func() {
 					ui.Icon(c, lucide.Check()).FontSize(15)
@@ -942,7 +942,7 @@ func (s *Session) settingsGeneral(c *ui.Context) {
 	ui.Column(c).Gap(12).Children(func() {
 		settingsSectionTitle(c, i18n.T("General"), i18n.T("The environment's name and defaults for new threads."))
 		ui.Field(c, i18n.T("Environment title"), func() {
-			ui.TextInput(c, &draft.Title).Placeholder("T3Go")
+			ui.TextInput(c, &draft.Title).Placeholder("Roam")
 		})
 		if ui.PrimaryButton(c, i18n.T("Save")).Clicked() {
 			s.settingsDraft = draft

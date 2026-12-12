@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/provider"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/provider"
 )
 
 // sideRunner answers every turn with one text.

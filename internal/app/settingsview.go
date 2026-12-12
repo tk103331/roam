@@ -8,13 +8,13 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/app/icons/lucide"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/app/icons/lucide"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 const (
-	appVersion     = "0.3.2"
+	appVersion     = "0.1.0"
 	appBuildNumber = "114"
 )
 
@@ -283,7 +283,7 @@ func (s *Session) settingsWorktrees(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Gap(8).Children(func() {
 		settingsSectionTitle(c, i18n.T("Worktrees"),
-			i18n.T("New threads can run in the project directory or in their own worktree. T3Go keeps managed worktrees until their thread is deleted."))
+			i18n.T("New threads can run in the project directory or in their own worktree. Roam keeps managed worktrees until their thread is deleted."))
 		ui.Column(c).Gap(6).Children(func() {
 			shown := 0
 			for _, thread := range s.threads {
@@ -344,9 +344,9 @@ func (s *Session) settingsAbout(c *ui.Context) {
 	t := c.Theme()
 	target := s.localSettingsTarget()
 	ui.Column(c).Gap(8).Children(func() {
-		settingsSectionTitle(c, i18n.T("About T3Go"), i18n.T("Client and local environment build information."))
+		settingsSectionTitle(c, i18n.T("About Roam"), i18n.T("Client and local environment build information."))
 		ui.Column(c).Gap(4).Children(func() {
-			aboutRow(c, i18n.T("Client"), i18n.T("T3Go ")+appVersion)
+			aboutRow(c, i18n.T("Client"), i18n.T("Roam ")+appVersion)
 			aboutRow(c, i18n.T("Build"), appBuildNumber)
 			aboutRow(c, i18n.T("Go"), goRuntimeVersion())
 			aboutRow(c, "MyGo", mygoVersion())
@@ -374,12 +374,12 @@ func (s *Session) settingsAbout(c *ui.Context) {
 						FontSize(11.5).TextColor(t.Danger)
 				}
 			} else {
-				ui.Text(c, i18n.T("No local T3Go environment is connected on this machine.")).
+				ui.Text(c, i18n.T("No local Roam environment is connected on this machine.")).
 					FontSize(11.5).TextColor(t.TextMuted)
 			}
 		})
 		s.updateCard(c)
-		ui.Text(c, i18n.T("Remote environments are managed under Environments. This page reports only the client and the T3Go server running on this machine.")).
+		ui.Text(c, i18n.T("Remote environments are managed under Environments. This page reports only the client and the Roam server running on this machine.")).
 			FontSize(11).FixedLineHeight(16).TextColor(t.TextMuted).MaxLines(4)
 		if s.manager != nil {
 			ui.Button(c, i18n.T("Manage environments")).OnClick(func() {
@@ -400,74 +400,21 @@ func aboutRow(c *ui.Context, label, value string) {
 
 // settingsEnvironments manages the saved environments inside settings.
 func (s *Session) settingsEnvironments(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Gap(8).Children(func() {
-		settingsSectionTitle(c, i18n.T("Environments"),
-			i18n.T("The workspaces this client keeps connections to. One is active at a time."))
-		ui.Column(c).Gap(6).Children(func() {
-			if s.manager == nil {
-				faint(c, i18n.T("This client runs one environment."), 11.5)
-				return
-			}
-			names := s.manager.environmentNames()
-			for _, p := range s.manager.profiles {
-				p := p
-				selected := p.ID == s.manager.current
-				row := ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 10).Radius(8).
-					Background(t.Surface).Children(func() {
-					ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-						ui.Text(c, names[p.ID]).FontSize(12.5).FontWeight(500).TextColor(t.Text).SingleLine()
-						faint(c, p.Routes[0].URL, 10.5)
-					})
-					if selected {
-						text(c, i18n.T("Active"), 10.5, t.Accent)
-					} else {
-						ui.Button(c, i18n.T("Open")).OnClick(func() {
-							s.manager.activate(p.ID)
-							s.showSettings = false
-						})
-					}
-					ui.Button(c, "").Label(i18n.T("Edit alias")).Children(func() {
-						ui.Icon(c, lucide.Pencil()).FontSize(14)
-					}).Tooltip(i18n.T("Edit alias")).OnClick(func() {
-						s.openEnvironmentAlias(p.ID)
-					})
-					if s.manager.sessions[p.ID] != nil && p.AccountServer == "" {
-						ui.Button(c, "").Label(i18n.T("Update token")).Children(func() {
-							ui.Icon(c, lucide.KeyRound()).FontSize(14)
-						}).Tooltip(i18n.T("Update token")).OnClick(func() {
-							s.manager.openEnvironmentCredentials(p.ID)
-						})
-					}
-					ui.Button(c, "").Label("").Label(i18n.T("Forget environment")).Children(func() {
-						ui.Icon(c, lucide.Trash()).FontSize(14).TextColor(t.Danger)
-					}).Tooltip(i18n.T("Forget environment")).OnClick(func() {
-						s.manager.forget(p.ID)
-					})
-				})
-				if selected {
-					row.Border(1, t.Accent)
-				}
-			}
-		})
-		ui.Row(c).Gap(8).Children(func() {
-			ui.PrimaryButton(c, "").Label(i18n.T("Add environment")).Children(func() {
-				ui.Icon(c, lucide.Plus()).FontSize(15)
-				ui.Text(c, i18n.T("Add environment"))
-			}).OnClick(func() {
+	ui.Column(c).Gap(12).Children(func() {
+		settingsSectionTitle(c, i18n.T("Environments"), "")
+		m := s.manager
+		if m == nil {
+			faint(c, i18n.T("This client runs one environment."), 11.5)
+			return
+		}
+		ui.Row(c).Wrap().Gap(8).Children(func() {
+			ui.PrimaryButton(c, i18n.T("Add environment")).MinHeight(controlMinHeight(c)).OnClick(func() {
 				s.showSettings = false
-				s.manager.addEnvironment()
+				m.addEnvironment()
 			})
-			if s.manager != nil && s.manager.accountSessionValid() {
-				ui.Button(c, i18n.T("Sign out of Relay")).OnClick(func() {
-					s.manager.signOutRelayAccount()
-				})
-			} else if s.manager != nil {
-				ui.Button(c, i18n.T("Sign in to Relay")).OnClick(func() {
-					s.setSettingsSection("account")
-				})
-			}
+			relayAccountButton(c, m)
 		})
+		m.environmentList(c, func() { s.showSettings = false })
 	})
 }
 
@@ -483,7 +430,7 @@ func (s *Session) settingsBackground(c *ui.Context) {
 		}
 		background := s.manager.background
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, i18n.T("Keep the environment server running after T3Go quits")).
+			ui.Text(c, i18n.T("Keep the environment server running after Roam quits")).
 				FontSize(12.5).TextColor(c.Theme().Text).Grow(1)
 			ui.Switch(c, &background).OnChange(func() {
 				s.manager.setBackgroundServer(background)
@@ -520,7 +467,7 @@ func (s *Session) settingsAccess(c *ui.Context) {
 	if !isLocalEnvironmentProfile(s.profile) {
 		ui.Column(c).Gap(8).Children(func() {
 			settingsSectionTitle(c, i18n.T("Access"),
-				i18n.T("Device pairing is available only for the T3Go environment running on this machine."))
+				i18n.T("Device pairing is available only for the Roam environment running on this machine."))
 			ui.Text(c, i18n.T("Select the local environment to manage Access.")).
 				FontSize(12).TextColor(t.TextMuted)
 		})
@@ -530,7 +477,7 @@ func (s *Session) settingsAccess(c *ui.Context) {
 	if target == nil {
 		ui.Column(c).Gap(8).Children(func() {
 			settingsSectionTitle(c, i18n.T("Access"),
-				i18n.T("Device pairing is available only for the T3Go environment running on this machine."))
+				i18n.T("Device pairing is available only for the Roam environment running on this machine."))
 			ui.Text(c, i18n.T("No local environment is connected.")).
 				FontSize(12).TextColor(t.TextMuted)
 		})
@@ -760,7 +707,7 @@ func (s *Session) backgroundServerCard(c *ui.Context) {
 		Background(t.Surface).Children(func() {
 		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, i18n.T("Keep running in the background")).FontSize(13).FontWeight(600).TextColor(t.Text)
-			ui.Text(c, i18n.T("Paired devices and agent runs reach this machine through its server. Closing T3Go stops that server unless it is kept running here.")).
+			ui.Text(c, i18n.T("Paired devices and agent runs reach this machine through its server. Closing Roam stops that server unless it is kept running here.")).
 				FontSize(11).FixedLineHeight(16).TextColor(t.TextMuted).MaxLines(4)
 		})
 		ui.Switch(c, &value).Label(i18n.T("Keep the local environment server running in the background")).OnChange(func() {

@@ -1,4 +1,4 @@
-// Package store keeps T3Go's projects, threads and transcript in SQLite.
+// Package store keeps Roam's projects, threads and transcript in SQLite.
 package store
 
 import (
@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 
 	_ "modernc.org/sqlite"
 )

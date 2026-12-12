@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // The About page offers client updates, and says where they apply when

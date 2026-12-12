@@ -147,7 +147,7 @@ func randomUserToken() (string, error) {
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
-	return "t3go_user_" + base64.RawURLEncoding.EncodeToString(raw), nil
+	return "roam_user_" + base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 func newDummyPasswordHash() ([]byte, error) {

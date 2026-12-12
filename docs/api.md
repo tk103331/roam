@@ -67,8 +67,6 @@
 | `GET/DELETE /api/v1/uploads/{id}` | 下载/删除附件 |
 | `GET /api/v1/events?after=<seq>` | SSE 事件流 |
 | `GET /ws` | WebSocket 事件流 |
-| `GET /.well-known/t3/environment` | T3 Code 客户端发现用的环境描述（部分兼容层） |
-| `GET /ws?orchestrationProtocol=2` | T3 Code 的 Effect RPC JSON 帧（部分兼容层） |
 
 ## 事件流
 

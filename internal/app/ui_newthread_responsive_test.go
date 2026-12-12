@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // The new thread's choices share the Create thread row on a wide page and

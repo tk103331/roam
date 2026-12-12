@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/store"
 )
 
 var (

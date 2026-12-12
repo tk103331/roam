@@ -41,7 +41,7 @@ func AttachmentRow(a Attachment) map[string]any {
 	}
 }
 
-// AttachmentRows maps T3Go attachments to upstream ChatAttachments.
+// AttachmentRows maps Roam attachments to upstream ChatAttachments.
 func AttachmentRows(attachments []Attachment) []any {
 	return attachmentRows(attachments)
 }

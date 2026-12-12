@@ -1,4 +1,4 @@
-// Package proc starts the child processes T3Go runs on a project's behalf.
+// Package proc starts the child processes Roam runs on a project's behalf.
 package proc
 
 import (

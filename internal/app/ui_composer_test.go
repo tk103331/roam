@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/git"
+	"github.com/tk103331/roam/internal/git"
 
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // TestUIComposerMentionsAndCommands covers @ file mentions and slash

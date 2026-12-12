@@ -6,16 +6,17 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 	"sort"
+
+	"github.com/tk103331/roam/internal/config"
 )
 
 // Access belongs to the server running on this machine. A loopback direct
@@ -297,7 +298,7 @@ func (s *Session) localLANURL() string {
 }
 
 func (s *Session) hasLANAccessCard() bool {
-	return s.manager != nil && bundledServerPath() != "" && strings.TrimSpace(os.Getenv("T3GO_SERVER")) == ""
+	return s.manager != nil && bundledServerPath() != "" && config.Env("SERVER") == ""
 }
 
 func (s *Session) settingsTarget() *Session {
@@ -809,7 +810,7 @@ func (s *Session) setThreadSettled(id string, settled bool) {
 		var err error
 		updated, err = c.UpdateThread(ctx, id, map[string]any{"settled": settled})
 		if err == nil && updated.Settled != settled {
-			return errors.New(i18n.T("This environment needs a newer T3Go server to support Settle."))
+			return errors.New(i18n.T("This environment needs a newer Roam server to support Settle."))
 		}
 		return err
 	}, func(err error) {

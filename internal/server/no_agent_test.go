@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 func newNoAgentEnv(t *testing.T) *testEnv {

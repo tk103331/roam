@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // ErrUnavailable says the platform has no lsof to list sockets.

@@ -5,9 +5,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/app/icons/lucide"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/app/icons/lucide"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // slashCommand is one app command the composer offers after a slash.
@@ -17,7 +17,7 @@ type slashCommand struct {
 	Run  func()
 }
 
-// slashCommands are T3Go's app-level composer commands.
+// slashCommands are Roam's app-level composer commands.
 func (s *Session) slashCommands() []slashCommand {
 	return []slashCommand{
 		{Name: "new", Desc: i18n.T("Start a thread"), Run: s.openNewThread},

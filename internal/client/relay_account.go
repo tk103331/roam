@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // RelayEnvironment is an environment owned by a signed-in Relay user.

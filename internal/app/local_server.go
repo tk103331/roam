@@ -62,8 +62,8 @@ func fetchLocalServerHealth(baseURL string) (localServerHealth, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&h); err != nil {
 		return h, err
 	}
-	if !h.OK || h.Name != "t3go" {
-		return h, errors.New("not a T3Go environment server")
+	if !h.OK || (h.Name != "roam" && h.Name != "t3go") {
+		return h, errors.New("not a Roam environment server")
 	}
 	return h, nil
 }
@@ -96,7 +96,7 @@ func fetchLocalDescriptor(baseURL string) (localDescriptor, error) {
 	return d, nil
 }
 
-// serverAnswers tells whether a T3Go environment server listens at
+// serverAnswers tells whether a Roam environment server listens at
 // baseURL.
 func serverAnswers(baseURL string) bool {
 	_, err := fetchLocalServerHealth(baseURL)

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // TestUICreateThreadInWorktree asks for a worktree from a selected
@@ -75,7 +75,7 @@ func TestUICreateThreadInWorktree(t *testing.T) {
 			made = th
 		}
 	}
-	if made.Branch != "t3go/worktree-thread" {
+	if made.Branch != "roam/worktree-thread" {
 		t.Fatalf("branch = %q", made.Branch)
 	}
 	if made.WorktreePath == "" {

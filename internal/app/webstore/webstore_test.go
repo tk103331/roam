@@ -27,16 +27,14 @@ func installLocalStorage(t *testing.T) {
 // under the prefix the app's entries share.
 func TestStorage(t *testing.T) {
 	installLocalStorage(t)
-	store := New("nsgo:default:")
+	store := New("roam:default:")
 	store.SetItem("serverUrl", "http://127.0.0.1:4870")
 	store.SetItem("token", "secret-token")
 	value, ok := store.GetItem("token")
 	if !ok || value != "secret-token" {
 		t.Fatalf("the token reads %q, want %q", value, "secret-token")
 	}
-	// The entries sit under the prefix the old client used, so a browser
-	// that already knows the environment carries it over.
-	raw := js.Global().Get("localStorage").Call("getItem", "nsgo:default:token").String()
+	raw := js.Global().Get("localStorage").Call("getItem", "roam:default:token").String()
 	if raw != "secret-token" {
 		t.Fatalf("the browser holds %q, want %q", raw, "secret-token")
 	}
@@ -48,4 +46,25 @@ func TestStorage(t *testing.T) {
 		t.Fatal("the token came back")
 	}
 	store.Close()
+}
+
+func TestMigrateFrom(t *testing.T) {
+	installLocalStorage(t)
+	previous := New("old:default:")
+	previous.SetItem("token", "previous-token")
+	previous.SetItem("draft", "previous draft")
+	store := New("roam:default:")
+	store.SetItem("draft", "current draft")
+	store.MigrateFrom("old:default:")
+	if got, ok := store.GetItem("token"); !ok || got != "previous-token" {
+		t.Fatalf("migrated token = %q, %t", got, ok)
+	}
+	if got, _ := store.GetItem("draft"); got != "current draft" {
+		t.Fatalf("draft = %q", got)
+	}
+	store.RemoveItem("token")
+	store.MigrateFrom("old:default:")
+	if _, ok := store.GetItem("token"); ok {
+		t.Fatal("migration restored a removed token")
+	}
 }

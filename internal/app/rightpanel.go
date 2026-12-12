@@ -14,9 +14,9 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/netimage"
 
-	"github.com/tk/t3go/internal/app/icons/lucide"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/app/icons/lucide"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // rightPanel is the surfaces panel on the right of the conversation: the
@@ -196,9 +196,6 @@ func (s *Session) surfacePicker(c *ui.Context) {
 	})
 }
 
-// The surfaces below fill in as the panel is built out; each keeps the
-// behaviour its old NSGo view had.
-
 // filesSurface lists the checkout's files, and shows the file chosen.
 func (s *Session) filesSurface(c *ui.Context) {
 	t := c.Theme()
@@ -339,9 +336,9 @@ func (s *Session) filePreview(c *ui.Context, path string, file proto.WorkspaceFi
 		ui.Column(c).Grow(1).AlignItems(ui.Start).Gap(8).Children(func() {
 			ui.Icon(c, lucide.FileText()).FontSize(24).TextColor(t.TextMuted)
 			faint(c, i18n.T("No preview for this file."), 12)
-			ui.Button(c, "").Label(i18n.T("Open outside T3Go")).Children(func() {
+			ui.Button(c, "").Label(i18n.T("Open outside Roam")).Children(func() {
 				ui.Icon(c, lucide.ExternalLink()).FontSize(15)
-				ui.Text(c, i18n.T("Open outside T3Go"))
+				ui.Text(c, i18n.T("Open outside Roam"))
 			}).OnClick(func() { c.OpenURL(s.rawFileURL(path)) })
 		})
 	case file.Content == "":

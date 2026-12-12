@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="T3Go：用 Go 重新实现的 T3 Code 服务端与多端编码 Agent 工作区。">
+<meta name="description" content="Roam：连接不同设备上的编码 Agent 工作区。">
 <meta name="theme-color" content="#f7f8fa">
-<title>T3Go · 多端编码 Agent 工作区</title>
-<link rel="icon" type="image/svg+xml" href="t3go-mark.svg">
+<title>Roam · 多端编码 Agent 工作区</title>
+<link rel="icon" type="image/svg+xml" href="roam-mark.svg">
 <style>
   :root {
     --bg: #f7f8fa;
@@ -24,19 +24,18 @@
   a { color: inherit; }
   .shell { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
   .topbar { height: 72px; display: flex; align-items: center; gap: 28px; }
-  .wordmark { display: inline-flex; align-items: baseline; color: var(--text); text-decoration: none; font-weight: 800; letter-spacing: -1.3px; }
-  .wordmark strong { color: var(--blue); font-size: 27px; }
-  .wordmark span { color: #8a9099; font-size: 17px; font-weight: 700; letter-spacing: -.4px; }
+  .wordmark { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; color: var(--text); text-decoration: none; font-weight: 800; letter-spacing: -1.3px; }
+  .wordmark strong { font-size: 27px; }
+  .wordmark img { flex: none; }
+  footer .wordmark strong { font-size: 18px; letter-spacing: -.6px; }
+  footer .wordmark img { width: 22px; height: 22px; }
   nav { margin-left: auto; display: flex; align-items: center; gap: 24px; }
   nav a { color: var(--muted); font-size: 14px; text-decoration: none; }
   nav a:hover { color: var(--text); }
   .github { border: 1px solid var(--line); border-radius: 9px; padding: 8px 13px; background: var(--panel); color: var(--text) !important; }
   .hero { padding: 76px 0 72px; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(340px, .95fr); gap: 72px; align-items: center; }
-  .eyebrow { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px; color: var(--blue-dark); font-size: 13px; font-weight: 700; }
-  .eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
   h1 { margin: 0; max-width: 620px; font-size: clamp(42px, 6vw, 70px); line-height: 1.05; letter-spacing: -3.6px; }
   h1 .brand { white-space: nowrap; }
-  h1 .t3 { color: var(--blue); }
   h1 .go { color: #8a9099; font-size: .58em; letter-spacing: -1.5px; }
   .lede { max-width: 610px; margin: 24px 0 0; color: var(--muted); font-size: 17px; line-height: 1.75; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
@@ -53,6 +52,7 @@
   .message { max-width: 88%; padding: 13px 15px; border-radius: 11px; background: #f2f4f6; font-size: 13px; color: #3d4249; }
   .message.user { justify-self: end; background: var(--soft); color: #15526b; }
   .message strong { display: block; margin-bottom: 4px; color: var(--text); }
+  .message .message-brand { display: flex; align-items: center; gap: 6px; }
   .tool { margin-left: 18px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
   section { padding: 72px 0; }
   .section-head { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 28px; }
@@ -102,20 +102,19 @@
 </head>
 <body>
 <header class="shell topbar">
-  <a class="wordmark" href="/" aria-label="T3go 首页"><strong>T3</strong><span>go</span></a>
+  <a class="wordmark" href="/" aria-label="Roam 首页"><img src="roam-mark.svg" width="32" height="32" alt=""><strong>Roam</strong></a>
   <nav aria-label="主导航">
     <a href="#usage">使用方法</a>
     <a href="#download">下载</a>
-    <a class="github" href="https://github.com/tk103331/t3go" rel="noreferrer">GitHub</a>
+    <a class="github" href="https://github.com/tk103331/roam" rel="noreferrer">GitHub</a>
   </nav>
 </header>
 
 <main>
   <section class="shell hero">
     <div>
-      <div class="eyebrow">用 Go 重新实现的 T3 Code</div>
       <h1>让编码 Agent<br>住进你的项目里。</h1>
-      <p class="lede">T3Go 管理本机项目、线程与 Agent 运行，把 Claude Code、Codex CLI 和 OpenCode 放进同一个跨设备工作区。桌面、手机与浏览器共享同一个上下文。</p>
+      <p class="lede">Roam 管理本机项目、线程与 Agent 运行，把 Claude Code、Codex CLI 和 OpenCode 放进同一个跨设备工作区。桌面、手机与浏览器共享同一个上下文。</p>
       <div class="actions">
         <a class="button primary" href="/app/">打开 Web 客户端</a>
         <a class="button" href="#download">下载客户端</a>
@@ -130,7 +129,7 @@
         <div class="message user"><strong>你</strong>整理 logger 的错误处理，并补齐测试。</div>
         <div class="tool">read · internal/logger/logger.go</div>
         <div class="tool">edit · internal/logger/logger.go</div>
-        <div class="message"><strong>T3go</strong>已统一错误包装方式，并新增失败路径测试。工作区 diff 可以直接审阅或提交。</div>
+        <div class="message"><strong class="message-brand"><img src="roam-mark.svg" width="16" height="16" alt="">Roam</strong>已统一错误包装方式，并新增失败路径测试。工作区 diff 可以直接审阅或提交。</div>
       </div>
     </div>
   </section>
@@ -141,131 +140,52 @@
       <p>桌面端负责运行项目和 Agent；手机与 Web 可以连接桌面端，也可以连接独立部署的环境。</p>
     </div>
     <div class="release">
-      <span class="tag">0.3.2</span>
-      <h3>MyGo 客户端</h3>
-      <span>界面原生重写版：桌面端、手机端与 Web 端共用同一套代码，设置、草稿与环境随客户端迁移。桌面版可在“设置 → 关于”检查并安装更新；0.3.1 及更早版本需要手动下载一次。</span>
-    </div>
-    <div class="downloads">
-      <article class="download-card">
-        <span class="platform">Android</span>
-        <h3>MyGo APK</h3>
-        <p>适用于 Android ARM64 设备。安装后可扫码添加环境。</p>
-        <a class="button primary" href="/T3Go-mygo-0.3.2-android_arm64.apk" download>下载 APK</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">Android</span>
-        <h3>MyGo x86_64 APK</h3>
-        <p>适用于 x86_64 Android 模拟器，不适用于大多数实体手机。</p>
-        <a class="button" href="/T3Go-mygo-0.3.2-android_x64.apk" download>下载模拟器版</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">macOS</span>
-        <h3>MyGo for Apple Silicon</h3>
-        <p>Apple Silicon 版本。内置环境服务，打开即可创建项目。</p>
-        <a class="button primary" href="/T3Go-mygo-0.3.2-macos_arm64.dmg" download>下载磁盘映像</a>
-        <a class="button" href="/T3Go-mygo-0.3.2-macos_arm64.zip" download>下载 ZIP</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">macOS</span>
-        <h3>MyGo for Intel</h3>
-        <p>适用于 Intel Mac。包含同一套环境服务与应用界面。</p>
-        <a class="button" href="/T3Go-mygo-0.3.2-macos_x64.dmg" download>下载磁盘映像</a>
-        <a class="button" href="/T3Go-mygo-0.3.2-macos_x64.zip" download>下载 ZIP</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">Windows</span>
-        <h3>MyGo for Windows x64</h3>
-        <p>适用于主流 Intel、AMD 架构的 Windows 10 和 Windows 11。</p>
-        <a class="button" href="/T3Go-mygo-0.3.2-windows_x64.zip" download>下载 x64 版</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">Windows</span>
-        <h3>MyGo for Windows ARM64</h3>
-        <p>适用于 Snapdragon 等 Windows on ARM 设备。</p>
-        <a class="button" href="/T3Go-mygo-0.3.2-windows_arm64.zip" download>下载 ARM64 版</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">Linux</span>
-        <h3>MyGo for Linux x64</h3>
-        <p>适用于 x86_64 Linux 桌面。解压后运行目录中的 t3go。</p>
-        <a class="button" href="/T3Go-mygo-0.3.2-linux_x64.tar.gz" download>下载 x64 版</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">Linux</span>
-        <h3>MyGo for Linux ARM64</h3>
-        <p>适用于 ARM64 Linux 桌面和开发板环境。</p>
-        <a class="button" href="/T3Go-mygo-0.3.2-linux_arm64.tar.gz" download>下载 ARM64 版</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">iOS</span>
-        <h3>MyGo Simulator</h3>
-        <p>面向 Apple Silicon Mac 上的 iOS 模拟器，不适用于真机安装。</p>
-        <a class="button" href="/T3Go-mygo-0.3.2-ios_simulator.zip" download>下载模拟器版</a>
-      </article>
-    </div>
-    <div class="release">
       <span class="tag">0.1.0</span>
-      <h3>NSGo 客户端</h3>
-      <span>上一代界面，仍然可用；新版本的功能在上面的 MyGo 客户端里。</span>
+      <h3>Roam 客户端</h3>
+      <span>界面原生重写版：桌面端、手机端与 Web 端共用同一套代码，设置、草稿与环境随客户端迁移。首次升级请手动安装 Roam，之后可在“设置 → 关于”检查更新。</span>
     </div>
     <div class="downloads">
       <article class="download-card">
         <span class="platform">Android</span>
-        <h3>T3Go APK</h3>
+        <h3>Roam APK</h3>
         <p>适用于 Android ARM64 设备。安装后可扫码添加环境。</p>
-        <a class="button primary" href="/T3Go-0.1.0-android_arm64.apk" download>下载 APK</a>
+        <a class="button primary" href="/Roam-mygo-0.1.0-android_arm64.apk" download>下载 APK</a>
       </article>
       <article class="download-card">
         <span class="platform">Android</span>
-        <h3>T3Go x86_64 APK</h3>
+        <h3>Roam x86_64 APK</h3>
         <p>适用于 x86_64 Android 模拟器，不适用于大多数实体手机。</p>
-        <a class="button" href="/T3Go-0.1.0-android_x64.apk" download>下载模拟器版</a>
+        <a class="button" href="/Roam-mygo-0.1.0-android_x64.apk" download>下载模拟器版</a>
       </article>
       <article class="download-card">
         <span class="platform">macOS</span>
-        <h3>T3Go for Apple Silicon</h3>
+        <h3>Roam for Apple Silicon</h3>
         <p>Apple Silicon 版本。内置环境服务，打开即可创建项目。</p>
-        <a class="button" href="/T3Go-0.1.0-macos_arm64.zip" download>下载 ARM64 版</a>
+        <a class="button primary" href="/Roam-mygo-0.1.0-macos_arm64.dmg" download>下载磁盘映像</a>
+        <a class="button" href="/Roam-mygo-0.1.0-macos_arm64.zip" download>下载 ZIP</a>
       </article>
       <article class="download-card">
         <span class="platform">macOS</span>
-        <h3>T3Go for Intel</h3>
+        <h3>Roam for Intel</h3>
         <p>适用于 Intel Mac。包含同一套环境服务与应用界面。</p>
-        <a class="button" href="/T3Go-0.1.0-macos_x64.zip" download>下载 Intel 版</a>
+        <a class="button" href="/Roam-mygo-0.1.0-macos_x64.dmg" download>下载磁盘映像</a>
+        <a class="button" href="/Roam-mygo-0.1.0-macos_x64.zip" download>下载 ZIP</a>
       </article>
       <article class="download-card">
         <span class="platform">Windows</span>
-        <h3>T3Go for Windows x64</h3>
+        <h3>Roam for Windows x64</h3>
         <p>适用于主流 Intel、AMD 架构的 Windows 10 和 Windows 11。</p>
-        <a class="button" href="/T3Go-0.1.0-windows_x64.zip" download>下载 x64 版</a>
+        <a class="button" href="/Roam-mygo-0.1.0-windows_x64.zip" download>下载 x64 版</a>
       </article>
       <article class="download-card">
         <span class="platform">Windows</span>
-        <h3>T3Go for Windows ARM64</h3>
+        <h3>Roam for Windows ARM64</h3>
         <p>适用于 Snapdragon 等 Windows on ARM 设备。</p>
-        <a class="button" href="/T3Go-0.1.0-windows_arm64.zip" download>下载 ARM64 版</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">Linux</span>
-        <h3>T3Go for Linux x64</h3>
-        <p>适用于 x86_64 Linux 桌面。解压后运行目录中的 T3Go。</p>
-        <a class="button" href="/T3Go-0.1.0-linux_x64.tar.gz" download>下载 x64 版</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">Linux</span>
-        <h3>T3Go for Linux ARM64</h3>
-        <p>适用于 ARM64 Linux 桌面和开发板环境。</p>
-        <a class="button" href="/T3Go-0.1.0-linux_arm64.tar.gz" download>下载 ARM64 版</a>
-      </article>
-      <article class="download-card">
-        <span class="platform">iOS</span>
-        <h3>T3Go Simulator</h3>
-        <p>面向 Apple Silicon Mac 上的 iOS 模拟器，不适用于真机安装。</p>
-        <a class="button" href="/T3Go-0.1.0-ios_simulator.zip" download>下载模拟器版</a>
+        <a class="button" href="/Roam-mygo-0.1.0-windows_arm64.zip" download>下载 ARM64 版</a>
       </article>
       <article class="download-card">
         <span class="platform">Browser</span>
-        <h3>T3Go Web</h3>
+        <h3>Roam Web</h3>
         <p>无需安装。连接已运行的环境，随时查看线程与继续对话。</p>
         <a class="button" href="/app/">打开 Web 客户端</a>
       </article>
@@ -278,7 +198,7 @@
       <p>桌面端无需登录即可本地使用。只有跨网络访问时，才需要通过 Relay 建立中转。</p>
     </div>
     <div class="steps">
-      <article class="step"><b>01</b><h3>启动桌面端</h3><p>下载并打开 T3Go，选择本机上的一个项目目录。</p></article>
+      <article class="step"><b>01</b><h3>启动桌面端</h3><p>下载并打开 Roam，选择本机上的一个项目目录。</p></article>
       <article class="step"><b>02</b><h3>新建 Thread</h3><p>选择项目、Agent、模型和分支，然后输入第一条任务。</p></article>
       <article class="step"><b>03</b><h3>连接设备</h3><p>在 Access 中开启配对，手机扫码或粘贴配对链接。</p></article>
       <article class="step"><b>04</b><h3>开始协作</h3><p>桌面、手机与浏览器同步查看执行过程、Diff 和运行结果。</p></article>
@@ -295,8 +215,8 @@
 </main>
 
 <footer class="shell">
-  <span><a class="wordmark" href="/" aria-label="T3go 首页"><strong>T3</strong><span>go</span></a> · 多端编码 Agent 工作区</span>
-  <span><a href="https://github.com/tk103331/t3go">GitHub 仓库</a> · <a href="/app/">Web 客户端</a></span>
+  <span><a class="wordmark" href="/" aria-label="Roam 首页"><img src="roam-mark.svg" width="32" height="32" alt=""><strong>Roam</strong></a> · 多端编码 Agent 工作区</span>
+  <span><a href="https://github.com/tk103331/roam">GitHub 仓库</a> · <a href="/app/">Web 客户端</a></span>
 </footer>
 </body>
 </html>

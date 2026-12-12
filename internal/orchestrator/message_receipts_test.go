@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/provider"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/provider"
+	"github.com/tk103331/roam/internal/store"
 )
 
 type receiptRunner struct {

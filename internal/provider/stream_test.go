@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // recordingSink collects stream output for assertions.
@@ -143,7 +143,7 @@ func TestCodexStreamItemsAndUsage(t *testing.T) {
 		`{"type":"item.started","item":{"id":"cmd-1","type":"command_execution","command":"go test ./..."}}`,
 		`{"type":"item.completed","item":{"id":"cmd-1","type":"command_execution","command":"go test ./...","exit_code":1,"aggregated_output":"FAIL"}}`,
 		`{"type":"item.completed","item":{"id":"think-1","type":"reasoning","text":"plan"}}`,
-		`{"type":"item.completed","item":{"id":"search-1","type":"web_search","query":"nsgo"}}`,
+		`{"type":"item.completed","item":{"id":"search-1","type":"web_search","query":"roam"}}`,
 		`{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":30,"reasoning_output_tokens":5}}`,
 	)
 
@@ -163,7 +163,7 @@ func TestCodexStreamItemsAndUsage(t *testing.T) {
 	if got, want := sink.order, []string{"start:cmd-1", "finish:cmd-1"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("order = %v", got)
 	}
-	if len(sink.notices) != 1 || sink.notices[0] != "Web search: nsgo" {
+	if len(sink.notices) != 1 || sink.notices[0] != "Web search: roam" {
 		t.Fatalf("notices = %v", sink.notices)
 	}
 	want := proto.Usage{InputTokens: 120, OutputTokens: 35, TotalTokens: 155}

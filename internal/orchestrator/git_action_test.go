@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {

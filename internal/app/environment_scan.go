@@ -13,58 +13,49 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/qrcode"
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
-// scanEnvironmentQR reads a pairing code from a picture. This client has
-// no camera of its own, so the reader picks the picture — a photograph
-// of the code another device shows — and the decoder below reads it.
+// scanEnvironmentQR loads a pairing link from an image chosen by the user.
 func (s *Session) scanEnvironmentQR() {
+	if s.pairingImageBusy || s.connecting {
+		return
+	}
 	s.connErr = ""
 	if jsRuntime {
 		s.connErr = i18n.T("This platform has no camera. Enter the pairing link instead.")
 		return
 	}
-	s.pickPairingImage(func(data []byte, err error) {
-		if err != nil {
-			s.connErr = i18n.T("Could not open the camera: ") + err.Error()
-			return
-		}
-		link, err := pairingLinkFromQRImage(data)
-		if err != nil {
-			s.connErr = err.Error()
-			return
-		}
-		s.token = link
-		if address, _, ok := client.ParsePairing(link); ok && address != "" {
-			s.serverURL = address
-		}
-		s.connErr = ""
-	})
-}
-
-// pickPairingImage opens a picture of a pairing code and reads its
-// bytes.
-func (s *Session) pickPairingImage(done func(data []byte, err error)) {
+	s.pairingImageBusy = true
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent: s.win,
 			Title:  i18n.T("Choose a pairing QR code"),
 		})
-		var data []byte
-		if err == nil {
-			if len(paths) == 0 {
-				err = errors.New(i18n.T("No picture was chosen."))
-			} else {
-				data, err = os.ReadFile(paths[0])
+		var link string
+		if err == nil && len(paths) > 0 {
+			var data []byte
+			data, err = os.ReadFile(paths[0])
+			if err == nil {
+				link, err = pairingLinkFromQRImage(data)
 			}
 		}
-		s.post(func() { done(data, err) })
+		s.post(func() {
+			s.pairingImageBusy = false
+			if err != nil {
+				s.connErr = err.Error()
+				return
+			}
+			if link != "" {
+				s.token = link
+				s.serverURL, _, _ = client.ParsePairing(link)
+			}
+		})
 	}()
 }
 
-// pairingLinkFromQRImage finds the first T3Go pair link in a captured image.
+// pairingLinkFromQRImage finds the first Roam pair link in a captured image.
 func pairingLinkFromQRImage(data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", errors.New(i18n.T("The camera returned an empty image. Try again."))
@@ -79,12 +70,12 @@ func pairingLinkFromQRImage(data []byte) (string, error) {
 	}
 	result, err := qrcode.NewQRCodeReader().DecodeWithoutHints(bitmap)
 	if err != nil {
-		return "", errors.New(i18n.T("No readable T3Go pairing QR code found. Make sure the whole code is visible and try again."))
+		return "", errors.New(i18n.T("No readable Roam pairing QR code found. Make sure the whole code is visible and try again."))
 	}
 	link := strings.TrimSpace(result.GetText())
 	link = strings.TrimPrefix(link, "#")
-	if strings.HasPrefix(link, "t3go://pair?") {
+	if address, token, ok := client.ParsePairing(link); ok && address != "" && token != "" {
 		return link, nil
 	}
-	return "", errors.New(i18n.T("This is not a T3Go pairing QR code."))
+	return "", errors.New(i18n.T("This is not a Roam pairing QR code."))
 }

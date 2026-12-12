@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Roam">
+  <rect width="128" height="128" rx="28" fill="#153b34"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M49 91V36h19a14 14 0 0 1 0 28H55l22 27" stroke="#ddfbe5" stroke-width="9"/>
+    <path d="M31 53 19 64l12 11m66-22 12 11-12 11" stroke="#8af1ac" stroke-width="7"/>
+  </g>
+</svg>

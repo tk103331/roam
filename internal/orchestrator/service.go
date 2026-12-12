@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tk/t3go/internal/events"
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/id"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/provider"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/events"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/id"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/provider"
+	"github.com/tk103331/roam/internal/store"
 )
 
 // Errors callers can match.
@@ -112,7 +112,7 @@ func (s *Service) Settings(ctx context.Context) proto.Settings {
 	settings := proto.DefaultSettings()
 	if raw, ok, _ := s.Store.Setting(ctx, "settings"); ok {
 		if err := jsonUnmarshal(raw, &settings); err != nil {
-			s.Log.Printf("t3go: read settings: %v", err)
+			s.Log.Printf("roam: read settings: %v", err)
 		}
 	}
 	return settings
@@ -373,7 +373,7 @@ func (s *Service) CreateThread(ctx context.Context, in CreateThreadInput) (proto
 			slug = strings.TrimPrefix(thread.ID, "thr_")[:8]
 		}
 		if thread.Branch == "" {
-			thread.Branch = "t3go/" + slug
+			thread.Branch = "roam/" + slug
 		}
 		thread.WorktreePath = filepath.Join(s.Home, "worktrees", slug+"-"+shortID(thread.ID))
 		if err := git.CreateWorktree(ctx, project.Path, thread.WorktreePath, thread.Branch, in.BaseRef); err != nil {

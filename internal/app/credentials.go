@@ -3,7 +3,7 @@ package app
 import (
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // credentialsDialog changes the token of the environment the session
@@ -14,16 +14,17 @@ func credentialsDialog(c *ui.Context, s *Session) {
 		t := c.Theme()
 		dialogPanel(c, 460).Children(func() {
 			text(c, i18n.T("Environment token"), 16, t.Text, 600)
+			if s.profile.ID != "" {
+				ui.Text(c, s.envName()).FontSize(13).FontWeight(600).TextColor(t.Text).SingleLine()
+			}
 			faint(c, i18n.T("Test the new token before saving it. Your drafts and queued messages are kept."), 11.5)
 			ui.Field(c, i18n.T("Token"), func() {
 				ui.TextInput(c, &s.credentialToken).
-					Placeholder(i18n.T("Paste the environment token")).Password()
+					Placeholder(i18n.T("Paste the environment token")).Password().
+					Disabled(s.connecting).OnSubmit(s.updateCredentials)
 			})
 			if s.credentialError != "" {
 				errorNote(c, s.credentialError)
-			}
-			if s.connected {
-				faint(c, i18n.T("The environment keeps the token it is given; the old one works until the new one does."), 11)
 			}
 			dialogFooter(c, func() {
 				if ui.Button(c, i18n.T("Cancel")).Clicked() {

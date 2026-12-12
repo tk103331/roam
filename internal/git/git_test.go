@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 func gitRun(t *testing.T, dir string, args ...string) {
@@ -53,7 +53,7 @@ func TestStatusCheckpointAndDiff(t *testing.T) {
 	if err != nil {
 		t.Fatalf("checkpoint: %v", err)
 	}
-	if !strings.HasPrefix(ref, "refs/t3go/checkpoints/thr_1/run_1") {
+	if !strings.HasPrefix(ref, "refs/roam/checkpoints/thr_1/run_1") {
 		t.Fatalf("ref = %q", ref)
 	}
 
@@ -88,7 +88,7 @@ func TestWorktree(t *testing.T) {
 	ctx := context.Background()
 	dir := initRepo(t)
 	path := filepath.Join(t.TempDir(), "wt")
-	if err := CreateWorktree(ctx, dir, path, "t3go/test", ""); err != nil {
+	if err := CreateWorktree(ctx, dir, path, "roam/test", ""); err != nil {
 		t.Fatalf("create worktree: %v", err)
 	}
 	if fi, err := os.Stat(filepath.Join(path, "a.txt")); err != nil || fi.IsDir() {
@@ -174,7 +174,7 @@ func TestListRefs(t *testing.T) {
 	dir := initRepo(t)
 	gitRun(t, dir, "branch", "feature")
 	path := filepath.Join(t.TempDir(), "wt")
-	if err := CreateWorktree(ctx, dir, path, "t3go/wt", ""); err != nil {
+	if err := CreateWorktree(ctx, dir, path, "roam/wt", ""); err != nil {
 		t.Fatalf("worktree: %v", err)
 	}
 	refs, err := ListRefs(ctx, dir, false)
@@ -188,7 +188,7 @@ func TestListRefs(t *testing.T) {
 			current = &refs[i]
 		case "feature":
 			feature = &refs[i]
-		case "t3go/wt":
+		case "roam/wt":
 			wt = &refs[i]
 		}
 	}

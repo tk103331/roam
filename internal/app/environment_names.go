@@ -4,10 +4,10 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/environment"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/environment"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // Keep display names independent of the active route: a relay fallback should
@@ -34,7 +34,8 @@ func environmentBaseName(p client.EnvironmentProfile) string {
 	if !environment.UsableName(hostname) {
 		hostname = ""
 	}
-	if name := strings.TrimSpace(p.Name); environment.UsableName(name) && !strings.EqualFold(name, "T3Go") {
+	if name := strings.TrimSpace(p.Name); environment.UsableName(name) &&
+		!strings.EqualFold(name, "Roam") && !strings.EqualFold(name, "T3Go") {
 		// Legacy profiles can use the full connection URL as their name.
 		if u, err := url.Parse(name); err == nil && u.Host != "" {
 			if hostname == "" {
@@ -56,7 +57,7 @@ func environmentBaseName(p client.EnvironmentProfile) string {
 	if p.ID != "" {
 		return i18n.T("Environment")
 	}
-	return "T3Go"
+	return "Roam"
 }
 
 func sameSystemInfo(a, b *proto.SystemInfo) bool {

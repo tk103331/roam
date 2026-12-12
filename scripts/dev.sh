@@ -3,19 +3,19 @@
 # debugging. Ctrl+C stops what this script started.
 #
 #   ./scripts/dev.sh                 # server + web + desktop
-#   T3GO_DEV_APP=0 ./scripts/dev.sh  # server + web in this terminal
-#   T3GO_DEV_WEB=0 ./scripts/dev.sh  # server + desktop
-#   T3GO_DEV_LISTEN=127.0.0.1:4899 ./scripts/dev.sh
+#   ROAM_DEV_APP=0 ./scripts/dev.sh  # server + web in this terminal
+#   ROAM_DEV_WEB=0 ./scripts/dev.sh  # server + desktop
+#   ROAM_DEV_LISTEN=127.0.0.1:4899 ./scripts/dev.sh
 set -eu
 cd "$(dirname "$0")/.."
 
-home=${T3GO_DEV_HOME:-.dev/t3go}
-listen=${T3GO_DEV_LISTEN:-127.0.0.1:4870}
-with_web=${T3GO_DEV_WEB:-1}
-with_app=${T3GO_DEV_APP:-1}
+home=${ROAM_DEV_HOME:-.dev/roam}
+listen=${ROAM_DEV_LISTEN:-127.0.0.1:4870}
+with_web=${ROAM_DEV_WEB:-1}
+with_app=${ROAM_DEV_APP:-1}
 
 mkdir -p "$home"
-go build -o bin/t3go ./cmd/t3go
+go build -o bin/roam ./cmd/roam
 
 server_args="--home $home --listen $listen"
 if [ "$with_web" = "1" ]; then
@@ -24,8 +24,8 @@ if [ "$with_web" = "1" ]; then
 fi
 
 if [ "$with_app" = "1" ]; then
-  go build -o bin/t3go-app ./cmd/t3go-app
-  ./bin/t3go serve $server_args >/tmp/t3go-dev-server.log 2>&1 &
+  go build -o bin/roam-app ./cmd/roam-app
+  ./bin/roam serve $server_args >/tmp/roam-dev-server.log 2>&1 &
   server=$!
   trap 'kill $server 2>/dev/null || true; wait $server 2>/dev/null || true' EXIT INT TERM
 
@@ -40,21 +40,21 @@ if [ "$with_app" = "1" ]; then
     sleep 0.1
   done
   if [ "$ready" = "0" ]; then
-    echo "t3go did not answer on $listen; see /tmp/t3go-dev-server.log" >&2
+    echo "roam did not answer on $listen; see /tmp/roam-dev-server.log" >&2
     exit 1
   fi
 
   token=$(cat "$home/token")
   echo "server  http://$listen"
   echo "home    $home"
-  echo "pair    t3go://pair?url=http://$listen&token=$token"
+  echo "pair    roam://pair?url=http://$listen&token=$token"
   echo "token   $token"
   if [ "$with_web" = "1" ]; then
     echo "web     http://$listen/app/"
   fi
   echo "app     connecting automatically"
 
-  T3GO_SERVER="http://$listen" T3GO_TOKEN="$token" ./bin/t3go-app
+  ROAM_SERVER="http://$listen" ROAM_TOKEN="$token" ./bin/roam-app
   exit $?
 fi
 
@@ -64,4 +64,4 @@ echo "token   $home/token"
 if [ "$with_web" = "1" ]; then
   echo "web     http://$listen/app/"
 fi
-exec ./bin/t3go serve $server_args
+exec ./bin/roam serve $server_args

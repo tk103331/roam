@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/environment"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/environment"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 func command(ctx context.Context, program string, args ...string) string {

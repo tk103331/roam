@@ -1,4 +1,4 @@
-// Package git reads repository state and captures checkpoints for T3Go.
+// Package git reads repository state and captures checkpoints for Roam.
 package git
 
 import (
@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/proc"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proc"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // ErrNotRepo means dir is not inside a Git checkout.
@@ -100,7 +100,7 @@ func Checkpoint(ctx context.Context, dir, threadID, runID string) (string, error
 	if !IsRepo(ctx, dir) {
 		return "", ErrNotRepo
 	}
-	commit, err := run(ctx, dir, "stash", "create", "t3go checkpoint")
+	commit, err := run(ctx, dir, "stash", "create", "roam checkpoint")
 	if err != nil {
 		return "", err
 	}
@@ -110,7 +110,7 @@ func Checkpoint(ctx context.Context, dir, threadID, runID string) (string, error
 			return "", err
 		}
 	}
-	ref := "refs/t3go/checkpoints/" + threadID + "/" + runID
+	ref := "refs/roam/checkpoints/" + threadID + "/" + runID
 	if _, err := run(ctx, dir, "update-ref", ref, commit); err != nil {
 		return "", err
 	}
@@ -298,7 +298,7 @@ func Stage(ctx context.Context, dir string, paths []string) error {
 // subject. A clean tree returns ErrNoChanges.
 func Commit(ctx context.Context, dir, message string) (string, string, error) {
 	if strings.TrimSpace(message) == "" {
-		message = "Update from T3Go"
+		message = "Update from Roam"
 	}
 	if _, err := run(ctx, dir, "commit", "-m", message); err != nil {
 		if out, serr := run(ctx, dir, "status", "--porcelain"); serr == nil && strings.TrimSpace(out) == "" {

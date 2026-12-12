@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // TestUIMobileProvidersEnvironmentChooser walks the phone's providers
@@ -24,7 +24,9 @@ func TestUIMobileProvidersEnvironmentChooser(t *testing.T) {
 	mgr := tester.manager
 	// An environment the phone cannot reach, such as a machine on the
 	// desk, becomes the session on screen.
-	far := mgr.newSession(client.EnvironmentProfile{ID: "far-away", Name: "Far away"})
+	far := mgr.newSession(client.EnvironmentProfile{ID: "far-away", Name: "Far away", Routes: []client.Route{
+		{URL: "http://127.0.0.1:1", Kind: "direct"},
+	}})
 	mgr.sessions["far-away"] = far
 	mgr.app, mgr.active, mgr.current = far, far, "far-away"
 	far.narrow = true
@@ -81,7 +83,9 @@ func TestUISettingsEnvironmentChooserAndReconnect(t *testing.T) {
 	}, "the environment to connect")
 
 	// An environment that does not answer, chosen for the settings.
-	far := tester.manager.newSession(client.EnvironmentProfile{ID: "far-away", Name: "Far away"})
+	far := tester.manager.newSession(client.EnvironmentProfile{ID: "far-away", Name: "Far away", Routes: []client.Route{
+		{URL: "http://127.0.0.1:1", Kind: "direct"},
+	}})
 	tester.manager.sessions["far-away"] = far
 	session.openSettings()
 	tester.pump()

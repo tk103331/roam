@@ -1,4 +1,4 @@
-name: Release MyGo client
+name: Release Roam
 
 on:
   push:
@@ -20,8 +20,7 @@ concurrency:
 
 jobs:
   release:
-    # macOS signs the desktop apps, makes the disk images and builds the
-    # iOS simulator app. Everything else is cross-compiled from there.
+    # macOS signs the desktop apps and creates the disk images.
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -74,7 +73,7 @@ jobs:
             exit 1
           fi
 
-      - name: Build every platform
+      - name: Build Android, macOS and Windows
         env:
           MYGO_UPLOAD: "1"
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
@@ -90,14 +89,14 @@ jobs:
           # to a draft of this tag; add the download page's artifacts, then
           # publish it so installed apps see the update.
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --title "T3Go $TAG" --generate-notes
+            gh release create "$TAG" --draft --title "Roam $TAG" --generate-notes
           fi
           gh release upload "$TAG" release/* --clobber
-          gh release edit "$TAG" --draft=false --latest
+          gh release edit "$TAG" --title "Roam $TAG" --draft=false --latest
 
       - name: Keep the artifacts on the workflow run
         uses: actions/upload-artifact@v4
         with:
-          name: T3Go-${{ inputs.tag || github.ref_name }}
+          name: Roam-${{ inputs.tag || github.ref_name }}
           path: release/*
           retention-days: 14

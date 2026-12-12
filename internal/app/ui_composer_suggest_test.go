@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // The @ list floats above the composer with a fixed height: a long file

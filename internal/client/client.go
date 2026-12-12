@@ -1,4 +1,4 @@
-// Package client is a small Go client for a T3Go environment: JSON over
+// Package client is a small Go client for a Roam environment: JSON over
 // HTTP for actions and Server-Sent Events for live updates. It is what
 // the native apps use, and it works from scripts too.
 package client
@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // ErrUnauthorized is returned when the environment rejects the token.
@@ -30,9 +30,9 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	if e.Code == "" {
-		return fmt.Sprintf("t3go: %s (%d)", e.Message, e.Status)
+		return fmt.Sprintf("roam: %s (%d)", e.Message, e.Status)
 	}
-	return fmt.Sprintf("t3go: %s: %s (%d)", e.Code, e.Message, e.Status)
+	return fmt.Sprintf("roam: %s: %s (%d)", e.Code, e.Message, e.Status)
 }
 
 // Unwrap keeps errors.Is(err, ErrUnauthorized) true for a rejected token,
@@ -61,7 +61,7 @@ func IsAuthorizationError(err error) bool {
 }
 
 // New returns a client. baseURL may be a bare host, an http(s) URL or a
-// t3go://pair link; when a pair link carries a token it is used unless
+// roam://pair link; when a pair link carries a token it is used unless
 // token is set.
 func New(baseURL, token string) *Client {
 	if u, t, ok := ParsePairing(baseURL); ok {
@@ -78,21 +78,33 @@ func New(baseURL, token string) *Client {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
-// ParsePairing reads a t3go://pair?url=...&token=... link.
+// ParsePairing reads a Roam pairing link, including links from older clients.
 func ParsePairing(raw string) (baseURL, token string, ok bool) {
-	if !strings.HasPrefix(strings.TrimSpace(raw), "t3go://") {
-		return "", "", false
-	}
-	u, err := url.Parse(strings.TrimSpace(raw))
+	u, err := parsePairingURL(strings.TrimSpace(raw))
 	if err != nil {
 		return "", "", false
 	}
 	return u.Query().Get("url"), u.Query().Get("token"), true
 }
 
+func hasPairingScheme(raw string) bool {
+	return strings.HasPrefix(raw, "roam://") || strings.HasPrefix(raw, "t3go://")
+}
+
+func parsePairingURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	if !hasPairingScheme(raw) || u.Host != "pair" || u.User != nil || u.Path != "" {
+		return nil, errors.New("invalid pairing link")
+	}
+	return u, nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
 	if c.BaseURL == "" {
-		return fmt.Errorf("t3go: no server URL")
+		return fmt.Errorf("roam: no server URL")
 	}
 	var body io.Reader
 	if in != nil {
@@ -325,7 +337,7 @@ func (c *Client) MessageReceipt(ctx context.Context, threadID, requestID string)
 func (c *Client) Upload(ctx context.Context, name, mimeType string, r io.Reader) (proto.Attachment, error) {
 	var out proto.Attachment
 	if c.BaseURL == "" {
-		return out, fmt.Errorf("t3go: no server URL")
+		return out, fmt.Errorf("roam: no server URL")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/v1/uploads?name="+url.QueryEscape(name), r)
 	if err != nil {

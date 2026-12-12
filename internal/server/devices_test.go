@@ -13,8 +13,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/tk/t3go/internal/access"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/access"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // TestDeviceGrantsPairAuthenticateAndRevoke walks the per-device grant
@@ -194,7 +194,7 @@ func TestRevokedDeviceTicketCannotOpenASocket(t *testing.T) {
 }
 
 // TestStreamOfRevokedGrantEnds covers a revocation made where this server
-// does not see it, as `t3go devices revoke` writes it: the stream re-checks
+// does not see it, as `roam devices revoke` writes it: the stream re-checks
 // its grant and closes on its own.
 func TestStreamOfRevokedGrantEnds(t *testing.T) {
 	previous := deviceCheckInterval

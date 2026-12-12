@@ -6,8 +6,8 @@ import (
 	"sync"
 
 	"github.com/coder/websocket"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/upstream"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/upstream"
 )
 
 // upstreamWriter serializes frames from the request loop and the shell
@@ -28,7 +28,7 @@ func (w *upstreamWriter) write(frame any) error {
 	return w.conn.Write(w.ctx, websocket.MessageText, data)
 }
 
-// forwardShell sends the projects and threads T3Go changes to an upstream
+// forwardShell sends the projects and threads Roam changes to an upstream
 // shell subscriber.
 func (s *Server) forwardShell(ctx context.Context, writer *upstreamWriter, requestID json.RawMessage) {
 	live, unsubscribe := s.Bus.Subscribe()

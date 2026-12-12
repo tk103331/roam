@@ -3,13 +3,21 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 )
 
-// openStorage opens the client's storage in the data directory the NSGo
-// client used, so its profiles, drafts and preferences carry over.
+// openStorage imports accessible desktop settings into the Roam data directory.
 func openStorage(id string) appStorage {
-	dir := storageDirs(runtime.GOOS, id)
-	return openFileStorage(filepath.Join(dir, "storage.json"))
+	path := filepath.Join(storageDirs(runtime.GOOS, id), "storage.json")
+	if _, err := os.Stat(path); id == appID && os.IsNotExist(err) {
+		for _, oldID := range []string{"dev.nsgo.roam", "dev.nsgo.t3go"} {
+			legacy := filepath.Join(storageDirs(runtime.GOOS, oldID), "storage.json")
+			if _, err := os.Stat(legacy); err == nil {
+				return openFileStorage(path, legacy)
+			}
+		}
+	}
+	return openFileStorage(path, path)
 }

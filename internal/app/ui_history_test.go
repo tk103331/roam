@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // gitRepo makes a Git repository with one commit, the way the tests seed
@@ -27,8 +27,8 @@ func gitRepo(t *testing.T) string {
 		}
 	}
 	run("init", "-b", "main")
-	run("config", "user.email", "t3go@example.com")
-	run("config", "user.name", "T3Go")
+	run("config", "user.email", "roam@example.com")
+	run("config", "user.name", "Roam")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("demo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

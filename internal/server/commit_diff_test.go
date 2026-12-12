@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // TestCommitDiffEndpointReadsOneCommit pins the endpoint the git graph

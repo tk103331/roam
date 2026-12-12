@@ -76,8 +76,6 @@ func themeFor(prefs clientAppearance, system *ui.Theme) *ui.Theme {
 	if prefs.Accent != "" {
 		t = t.WithAccent(ui.Hex(prefs.Accent))
 	}
-	// A compact desk for the client's dense lists, and plain hairlines
-	// like the NSGo client drew.
 	t.Radius = 7
 	return t
 }

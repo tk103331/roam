@@ -113,7 +113,7 @@ func UsageSummary(env Environment, sinceDay, untilDay, timeZone string, runs []U
 		"untilDay":        untilDay,
 		"buckets":         rows,
 		"sources":         sourceRows,
-		"pricing": map[string]any{"status": "unavailable", "source": "t3go",
+		"pricing": map[string]any{"status": "unavailable", "source": "roam",
 			"fetchedAt": nil, "knownModels": 0},
 		"scanDurationMs": 0,
 	}

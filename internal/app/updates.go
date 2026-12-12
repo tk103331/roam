@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // updateState is the Settings → About update card's state. MyGo installs
@@ -110,7 +110,7 @@ func (s *Session) updateCard(c *ui.Context) {
 				faint(c, fmt.Sprintf("%d%% · %s / %s", min(percent, 100), humanSize(u.downloaded), humanSize(u.total)), 11)
 			}
 		case u.available != nil:
-			faint(c, i18n.T("T3Go %s is available.", u.available.Version), 11.5)
+			faint(c, i18n.T("Roam %s is available.", u.available.Version), 11.5)
 			if notes := strings.TrimSpace(u.available.Notes); notes != "" {
 				ui.Text(c, notes).FontSize(10.5).FixedLineHeight(15).TextColor(t.TextMuted).MaxLines(6)
 			}

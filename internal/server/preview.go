@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/tk/t3go/internal/preview"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/preview"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // handlePreviewServers lists the local development servers this machine
-// is listening on, without T3Go's own port.
+// is listening on, without Roam's own port.
 func (s *Server) handlePreviewServers(w http.ResponseWriter, r *http.Request) {
 	servers, err := preview.List(r.Context())
 	if err != nil {

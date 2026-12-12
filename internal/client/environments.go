@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/environment"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/environment"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 type Route struct {
@@ -47,12 +47,12 @@ func PairingProfile(address, token string) (EnvironmentProfile, error) {
 	p := EnvironmentProfile{Token: strings.TrimSpace(token)}
 	address = strings.TrimSpace(address)
 	raw := address
-	if strings.HasPrefix(strings.TrimSpace(token), "t3go://") {
+	if hasPairingScheme(p.Token) {
 		raw = strings.TrimSpace(token)
 		p.Token = ""
 	}
-	if strings.HasPrefix(raw, "t3go://") {
-		u, err := url.Parse(raw)
+	if hasPairingScheme(raw) {
+		u, err := parsePairingURL(raw)
 		if err != nil {
 			return p, err
 		}
@@ -145,7 +145,7 @@ func PairingLinkOptions(p EnvironmentProfile, includeDirect, includeRelay bool) 
 		q.Set("environment", p.ID)
 		q.Set("key", p.PublicKey)
 	}
-	return "t3go://pair?" + q.Encode(), nil
+	return "roam://pair?" + q.Encode(), nil
 }
 
 // isLoopbackRoute tells whether an address names only the machine that

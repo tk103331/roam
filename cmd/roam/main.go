@@ -1,4 +1,4 @@
-// Command t3go runs a T3Go environment: the HTTP/SSE/WebSocket server
+// Command roam runs a Roam environment: the HTTP/SSE/WebSocket server
 // that desktop and mobile clients connect to.
 package main
 
@@ -10,7 +10,6 @@ import (
 	"io"
 	"log"
 	"net"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -20,8 +19,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/server"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/server"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -50,43 +49,43 @@ func run(args []string) int {
 	case "mcp":
 		return cmdMCP(args[1:])
 	case "version", "-v", "--version":
-		fmt.Printf("t3go %s (%s/%s, go %s)\n", version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+		fmt.Printf("roam %s (%s/%s, go %s)\n", version, runtime.GOOS, runtime.GOARCH, runtime.Version())
 		return 0
 	case "help", "-h", "--help":
 		usage()
 		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "t3go: unknown command %q\n\n", args[0])
+		fmt.Fprintf(os.Stderr, "roam: unknown command %q\n\n", args[0])
 		usage()
 		return 2
 	}
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `t3go %s - a Go T3 Code environment
+	fmt.Fprintf(os.Stderr, `roam %s - a coding agent environment
 
 Usage:
-  t3go serve    [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--relay] [--connect-relay] [--no-agent] [--parent-pid PID]
-  t3go pair     [--home DIR] [--listen HOST:PORT] [--relay] [--device NAME]
-  t3go devices  [--home DIR] [list | add --label NAME | revoke ID]
-  t3go relay    --server URL --user-token-file FILE [--direct-url URL] [--home DIR]
-  t3go doctor   [--home DIR]
-  t3go version
+  roam serve    [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--relay] [--connect-relay] [--no-agent] [--parent-pid PID]
+  roam pair     [--home DIR] [--listen HOST:PORT] [--relay] [--device NAME]
+  roam devices  [--home DIR] [list | add --label NAME | revoke ID]
+  roam relay    --server URL --user-token-file FILE [--direct-url URL] [--home DIR]
+  roam doctor   [--home DIR]
+  roam version
 
 The client API is served at /api/v1; live events at /api/v1/events (SSE)
 and /ws (WebSocket). Clients authenticate with the bearer token from
-$T3GO_HOME/token, or with ?token= when a header is not possible.
+$ROAM_HOME/token, or with ?token= when a header is not possible.
 
-t3go pair prints a link for the environment token, which can never be
-revoked. t3go pair --device NAME instead mints a token for one device;
-t3go devices lists those tokens and t3go devices revoke ID takes one away
+roam pair prints a link for the environment token, which can never be
+revoked. roam pair --device NAME instead mints a token for one device;
+roam devices lists those tokens and roam devices revoke ID takes one away
 without touching the environment token or the other devices.
 `, version)
 }
 
 func cmdServe(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	home := fs.String("home", "", "data directory (default $T3GO_HOME or ~/.t3go)")
+	home := fs.String("home", "", "data directory (default $ROAM_HOME or ~/.roam)")
 	listen := fs.String("listen", "", "listen address (default 127.0.0.1:4870)")
 	noAuth := fs.Bool("no-auth", false, "disable auth; requires a loopback listen address")
 	quiet := fs.Bool("quiet", false, "only log warnings")
@@ -99,12 +98,12 @@ func cmdServe(args []string) int {
 		return 2
 	}
 	if *noAuth && (*relayHub || *connectRelay) {
-		fmt.Fprintln(os.Stderr, "t3go: relay requires authentication")
+		fmt.Fprintln(os.Stderr, "roam: relay requires authentication")
 		return 1
 	}
 	cfg, err := config.Load(*home, *listen, *noAuth)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	cfg.Version = version
@@ -114,15 +113,15 @@ func cmdServe(args []string) int {
 	if *web != "" {
 		dir, err := filepath.Abs(*web)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "t3go: --web: %v\n", err)
+			fmt.Fprintf(os.Stderr, "roam: --web: %v\n", err)
 			return 1
 		}
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-			fmt.Fprintf(os.Stderr, "t3go: --web: %s is not a directory\n", dir)
+			fmt.Fprintf(os.Stderr, "roam: --web: %s is not a directory\n", dir)
 			return 1
 		}
 		if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
-			fmt.Fprintf(os.Stderr, "t3go: --web: %s has no index.html; run scripts/build-web.sh first\n", dir)
+			fmt.Fprintf(os.Stderr, "roam: --web: %s has no index.html; run scripts/build-web.sh first\n", dir)
 			return 1
 		}
 		cfg.WebDir = dir
@@ -131,7 +130,7 @@ func cmdServe(args []string) int {
 
 	srv, err := server.New(cfg, logger)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	defer srv.Close()
@@ -146,11 +145,11 @@ func cmdServe(args []string) int {
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: listen: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: listen: %v\n", err)
 		return 1
 	}
 	if !*quiet {
-		fmt.Printf("t3go %s\n", version)
+		fmt.Printf("roam %s\n", version)
 		fmt.Printf("  home    %s\n", cfg.Home)
 		fmt.Printf("  listen  http://%s\n", ln.Addr())
 		if cfg.WebDir != "" {
@@ -162,7 +161,6 @@ func cmdServe(args []string) int {
 		if !cfg.NoAuth {
 			fmt.Printf("  token   %s\n", config.TokenPath(cfg.Home))
 			fmt.Printf("  pair    %s\n", pairingURL(ln.Addr().String(), cfg.Token))
-			fmt.Printf("  t3      %s\n", upstreamPairingURL(ln.Addr().String(), cfg.Token))
 		}
 	}
 	if !cfg.NoAuth {
@@ -170,7 +168,7 @@ func cmdServe(args []string) int {
 		switch {
 		case relayErr != nil && *connectRelay:
 			_ = ln.Close()
-			fmt.Fprintf(os.Stderr, "t3go: connect relay: %v\n", relayErr)
+			fmt.Fprintf(os.Stderr, "roam: connect relay: %v\n", relayErr)
 			return 1
 		case relayErr != nil:
 			logger.Printf("relay: saved configuration could not be restored: %v", relayErr)
@@ -181,18 +179,18 @@ func cmdServe(args []string) int {
 		}
 	}
 	if err := srv.Serve(ctx, ln); err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: serve: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: serve: %v\n", err)
 		return 1
 	}
 	if !*quiet {
-		fmt.Println("t3go: stopped")
+		fmt.Println("roam: stopped")
 	}
 	return 0
 }
 
 func cmdPair(args []string) int {
 	fs := flag.NewFlagSet("pair", flag.ExitOnError)
-	home := fs.String("home", "", "data directory (default $T3GO_HOME or ~/.t3go)")
+	home := fs.String("home", "", "data directory (default $ROAM_HOME or ~/.roam)")
 	listen := fs.String("listen", "", "server address as clients reach it (default 127.0.0.1:4870)")
 	jsonOut := fs.Bool("json", false, "print the URL and token as JSON")
 	useRelay := fs.Bool("relay", false, "print the registered relay pairing link")
@@ -205,21 +203,21 @@ func cmdPair(args []string) int {
 	}
 	cfg, err := config.Load(*home, *listen, false)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	url := pairingURL(cfg.Listen, cfg.Token)
 	if *useRelay {
 		credentials, err := loadRelay(cfg.Home)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "t3go pair: no saved relay configuration")
+			fmt.Fprintln(os.Stderr, "roam pair: no saved relay configuration")
 			return 1
 		}
 		url = relayPairing(credentials, cfg.Token)
 	}
 	if *jsonOut {
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"url": cfg.Listen, "token": cfg.Token,
-			"pairing": url, "t3": upstreamPairingURL(cfg.Listen, cfg.Token)})
+			"pairing": url})
 		return 0
 	}
 	fmt.Println(url)
@@ -232,18 +230,7 @@ func pairingURL(addr, token string) string {
 			addr = ip + addr[strings.LastIndex(addr, ":"):]
 		}
 	}
-	return fmt.Sprintf("t3go://pair?url=%s&token=%s", "http://"+addr, token)
-}
-
-// upstreamPairingURL is the direct pairing link a T3 Code client accepts:
-// the address with the token in the fragment.
-func upstreamPairingURL(addr, token string) string {
-	if strings.HasPrefix(addr, "0.0.0.0:") || strings.HasPrefix(addr, "[::]:") {
-		if ip := outboundIP(); ip != "" {
-			addr = ip + addr[strings.LastIndex(addr, ":"):]
-		}
-	}
-	return "http://" + addr + "/#token=" + url.QueryEscape(token)
+	return fmt.Sprintf("roam://pair?url=%s&token=%s", "http://"+addr, token)
 }
 
 func outboundIP() string {
@@ -270,7 +257,7 @@ func outboundIP() string {
 
 func cmdDoctor(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
-	home := fs.String("home", "", "data directory (default $T3GO_HOME or ~/.t3go)")
+	home := fs.String("home", "", "data directory (default $ROAM_HOME or ~/.roam)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -341,9 +328,9 @@ func newLogger(quiet bool, home string) *log.Logger {
 	}
 	out := io.Writer(os.Stderr)
 	if home != "" {
-		if f, err := os.OpenFile(filepath.Join(home, "logs", "t3go.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		if f, err := os.OpenFile(filepath.Join(home, "logs", "roam.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 			out = io.MultiWriter(os.Stderr, f)
 		}
 	}
-	return log.New(out, "t3go: ", log.LstdFlags)
+	return log.New(out, "roam: ", log.LstdFlags)
 }

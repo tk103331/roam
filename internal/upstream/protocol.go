@@ -1,6 +1,6 @@
-// Package upstream speaks the T3 Code environment protocol: the discovery
+// Package upstream speaks the compatibility protocol: the discovery
 // descriptor and its JSON RPC frames over a WebSocket. It is a compatibility
-// layer over T3Go's own API, not a second implementation of the upstream
+// layer over Roam's own API, not a second implementation of the upstream
 // server.
 package upstream
 
@@ -16,7 +16,7 @@ import (
 const ProtocolVersion = 2
 
 // Project and Thread are the shell rows the compatibility layer lists.
-// They are read-only projections of T3Go's own records.
+// They are read-only projections of Roam's own records.
 type Project struct {
 	ID            string
 	Title         string
@@ -75,7 +75,7 @@ type Environment struct {
 	Providers []Provider
 }
 
-// Descriptor is the .well-known/t3/environment answer.
+// Descriptor is the compatibility discovery response.
 func Descriptor(env Environment) map[string]any {
 	arch := "other"
 	switch runtime.GOARCH {
@@ -113,7 +113,7 @@ func AuthDescriptor(env Environment) map[string]any {
 	}
 }
 
-// Scopes are the permissions this layer reports. It maps them all to T3Go's
+// Scopes are the permissions this layer reports. It maps them all to Roam's
 // single bearer token.
 func Scopes() []string {
 	return []string{
@@ -381,7 +381,7 @@ func Handle(env Environment, request Request) (frames []map[string]any, stream b
 			map[string]any{"kind": "synchronized"},
 		})}, true, true
 	case "subscribeServerLifecycle":
-		return []map[string]any{Chunk(id, []any{Welcome(env, "T3Go")})}, true, true
+		return []map[string]any{Chunk(id, []any{Welcome(env, "Roam")})}, true, true
 	case "subscribeAuthAccess":
 		return []map[string]any{Chunk(id, []any{})}, true, true
 	default:
@@ -394,5 +394,5 @@ func Marshal(value any) ([]byte, error) { return json.Marshal(value) }
 
 // Unknown is the message a client sees for a method this layer lacks.
 func Unknown(tag string) string {
-	return fmt.Sprintf("t3go compatibility: %s is not implemented yet", tag)
+	return fmt.Sprintf("roam compatibility: %s is not implemented yet", tag)
 }

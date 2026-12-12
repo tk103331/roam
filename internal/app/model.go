@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -14,9 +13,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
+
+	"github.com/tk103331/roam/internal/config"
 )
 
 func settingsEqual(a, b proto.Settings) bool {
@@ -30,13 +31,14 @@ func settingsEqual(a, b proto.Settings) bool {
 type Session struct {
 	// post runs a function on the main thread, from any goroutine. The
 	// window provides it in the app; tests queue onto their own loop.
-	post       func(func())
-	win        *mygo.Window
-	lifetime   context.Context
-	store      appStorage
-	manager    *Manager
-	profile    client.EnvironmentProfile
-	appearance clientAppearance
+	post           func(func())
+	win            *mygo.Window
+	lifetime       context.Context
+	cancelLifetime context.CancelFunc
+	store          appStorage
+	manager        *Manager
+	profile        client.EnvironmentProfile
+	appearance     clientAppearance
 
 	// narrow is set by the view when the window is too small for the
 	// desktop layout (the compactSettings check of the old client).
@@ -62,13 +64,14 @@ type Session struct {
 	appliedAccent        string
 
 	// connection
-	serverURL     string
-	serverVersion string
-	token         string
-	connected     bool
-	connecting    bool
-	offline       bool
-	connErr       string
+	serverURL        string
+	serverVersion    string
+	token            string
+	connected        bool
+	connecting       bool
+	pairingImageBusy bool
+	offline          bool
+	connErr          string
 
 	// environment snapshot
 	projects  []proto.Project
@@ -399,13 +402,19 @@ type Session struct {
 }
 
 func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile client.EnvironmentProfile) *Session {
+	lifetime, cancelLifetime := context.WithCancel(managerLifetime)
 	post := func(fn func()) {
+		run := func() {
+			if lifetime.Err() == nil {
+				fn()
+			}
+		}
 		if manager != nil {
-			manager.post(fn)
+			manager.post(run)
 			return
 		}
 		if win != nil {
-			win.Update(fn)
+			win.Update(run)
 		}
 	}
 	var storage appStorage = shared
@@ -420,11 +429,12 @@ func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile c
 		storage = environmentStorage{base: manager.store, id: id, legacy: profile.Legacy}
 	}
 	s := &Session{
-		post:     post,
-		win:      win,
-		lifetime: managerLifetime,
-		store:    storage,
-		manager:  manager, profile: profile,
+		post:           post,
+		win:            win,
+		lifetime:       lifetime,
+		cancelLifetime: cancelLifetime,
+		store:          storage,
+		manager:        manager, profile: profile,
 		inflight:          map[string]queuedPrompt{},
 		transportBlocked:  false,
 		receiptChecks:     map[string]bool{},
@@ -500,10 +510,10 @@ func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile c
 	url, _ := s.store.GetItem("serverUrl")
 	token, _ := s.store.GetItem("token")
 	// A dev script can point a fresh profile at an environment.
-	if value := strings.TrimSpace(os.Getenv("T3GO_SERVER")); value != "" {
+	if value := config.Env("SERVER"); value != "" {
 		url = value
 	}
-	if value := strings.TrimSpace(os.Getenv("T3GO_TOKEN")); value != "" {
+	if value := config.Env("TOKEN"); value != "" {
 		token = value
 	}
 	// On the web the client is served by the environment, so its own
@@ -522,10 +532,13 @@ func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile c
 	s.serverURL = url
 	s.token = token
 	s.monitorDirect()
-	if manager != nil && profile.ID != "" && len(profile.Routes) > 0 {
-		s.serverURL = profile.Routes[0].URL
+	if manager != nil && profile.ID != "" {
+		s.serverURL = ""
 		s.token = profile.Token
-		s.connectProfile(profile)
+		if len(profile.Routes) > 0 {
+			s.serverURL = profile.Routes[0].URL
+			s.connectProfile(profile)
+		}
 	} else if manager == nil || !manager.adding {
 		if url != "" {
 			s.connect(url, token)
@@ -545,6 +558,9 @@ var managerLifetime = context.Background()
 // connect accepts an explicit address or a paired list of routes.
 // connectProfile connects to one saved profile.
 func (s *Session) connect(url, token string) {
+	if s.connecting || s.pairingImageBusy {
+		return
+	}
 	p, err := client.PairingProfile(url, token)
 	if err != nil {
 		s.connErr = err.Error()

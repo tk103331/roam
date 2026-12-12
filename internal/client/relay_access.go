@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // RelayAccess returns this environment's registered relay route without

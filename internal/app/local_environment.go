@@ -4,12 +4,13 @@ import (
 	"errors"
 	"net"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+
+	"github.com/tk103331/roam/internal/config"
 )
 
 // localEnvironmentRemoved is a legacy marker from releases that allowed the
@@ -90,7 +91,7 @@ func needsRestart(srv *localServer, background, lan bool) bool {
 func (m *Manager) startLocalEnvironment() {
 	// A client pointed at an environment from outside (scripts/dev.sh, a
 	// test harness) connects to that one instead of starting its own.
-	if strings.TrimSpace(os.Getenv("T3GO_SERVER")) != "" {
+	if config.Env("SERVER") != "" {
 		return
 	}
 	if bundledServerPath() == "" {

@@ -1,4 +1,4 @@
-// Package device lists and controls the local simulators T3Go can show.
+// Package device lists and controls the local simulators Roam can show.
 package device
 
 import (
@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // ErrUnavailable says the platform has no simulator tools.
@@ -249,7 +249,7 @@ func Screenshot(ctx context.Context, id string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	path := filepath.Join(os.TempDir(), "t3go-device-"+id+".png")
+	path := filepath.Join(os.TempDir(), "roam-device-"+id+".png")
 	defer os.Remove(path)
 	if out, err := exec.CommandContext(ctx, "xcrun", "simctl", "io", id, "screenshot", path).CombinedOutput(); err != nil {
 		return nil, errors.New(strings.TrimSpace(string(out)))

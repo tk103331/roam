@@ -13,8 +13,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // handleThreadFiles lists a directory in a thread's checkout.

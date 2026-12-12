@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // TestUIQueuedPrompt queues a prompt under a live run, checks the client

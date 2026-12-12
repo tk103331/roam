@@ -1,4 +1,4 @@
-// Package proto holds the types the T3Go server and its clients share.
+// Package proto holds the types the Roam server and its clients share.
 package proto
 
 import "time"
@@ -552,7 +552,7 @@ type Settings struct {
 
 // DefaultSettings are a new environment's defaults.
 func DefaultSettings() Settings {
-	return Settings{DefaultProvider: "claude", DefaultPermission: string(PermissionFullAccess), Theme: "system", Title: "T3Go"}
+	return Settings{DefaultProvider: "claude", DefaultPermission: string(PermissionFullAccess), Theme: "system", Title: "Roam"}
 }
 
 // SystemInfo describes the execution host, not the client or relay.

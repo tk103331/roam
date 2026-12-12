@@ -2,9 +2,7 @@
 # Generate internal/app/icons/lucide/lucide.go from the icon bodies kept
 # in internal/app/icons/lucide/icons.json.
 #
-# The icons are Lucide (ISC, https://lucide.dev). They came with the
-# NSGo package (Apache-2.0) and are kept in this repository, so the
-# client draws them without that package.
+# The repository includes the Lucide icon data (ISC, https://lucide.dev).
 #
 #   ./scripts/gen-lucide-mygo.py
 import json

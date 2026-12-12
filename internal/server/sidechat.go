@@ -3,9 +3,9 @@ package server
 import (
 	"net/http"
 
-	"github.com/tk/t3go/internal/editor"
+	"github.com/tk103331/roam/internal/editor"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // handleSideChat returns the thread's hidden side chat, creating it on

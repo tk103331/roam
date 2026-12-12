@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/id"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/id"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // queuedPrompt is a message waiting for the live run to end.

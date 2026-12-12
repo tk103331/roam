@@ -1,4 +1,4 @@
-// Package server exposes a T3Go environment over HTTP, Server-Sent
+// Package server exposes a Roam environment over HTTP, Server-Sent
 // Events and WebSocket.
 package server
 
@@ -27,23 +27,23 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/tk/t3go/internal/access"
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/environment"
-	"github.com/tk/t3go/internal/events"
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/hostinfo"
-	"github.com/tk/t3go/internal/id"
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/provider"
-	"github.com/tk/t3go/internal/relay"
-	"github.com/tk/t3go/internal/store"
-	"github.com/tk/t3go/internal/terminal"
-	"github.com/tk/t3go/internal/upstream"
+	"github.com/tk103331/roam/internal/access"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/environment"
+	"github.com/tk103331/roam/internal/events"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/hostinfo"
+	"github.com/tk103331/roam/internal/id"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/provider"
+	"github.com/tk103331/roam/internal/relay"
+	"github.com/tk103331/roam/internal/store"
+	"github.com/tk103331/roam/internal/terminal"
+	"github.com/tk103331/roam/internal/upstream"
 )
 
-// Server is one running T3Go environment.
+// Server is one running Roam environment.
 type Server struct {
 	Config    config.Config
 	Store     *store.Store
@@ -86,7 +86,7 @@ type Server struct {
 // New opens the environment's database and builds its services.
 func New(cfg config.Config, logger *log.Logger) (*Server, error) {
 	if logger == nil {
-		logger = log.New(os.Stderr, "t3go: ", log.LstdFlags)
+		logger = log.New(os.Stderr, "roam: ", log.LstdFlags)
 	}
 	st, err := store.Open(config.DBPath(cfg.Home))
 	if err != nil {
@@ -239,7 +239,7 @@ func (s *Server) PairingURL() string {
 			}
 		}
 	}
-	return fmt.Sprintf("t3go://pair?url=%s&token=%s", "http://"+host, s.Config.Token)
+	return fmt.Sprintf("roam://pair?url=%s&token=%s", "http://"+host, s.Config.Token)
 }
 
 // Handler returns the HTTP handler.
@@ -534,9 +534,7 @@ func (s *Server) pairingTokenValid(ctx context.Context, token string) bool {
 // relayRequestAuthorized accepts a request signed by this environment's
 // Relay after the hub verified that the caller owns the environment.
 func (s *Server) relayRequestAuthorized(r *http.Request) bool {
-	environmentID := strings.TrimSpace(r.Header.Get(relay.HeaderRelayEnvironment))
-	timestampRaw := strings.TrimSpace(r.Header.Get(relay.HeaderRelayTimestamp))
-	signature := strings.TrimSpace(r.Header.Get(relay.HeaderRelaySignature))
+	environmentID, timestampRaw, signature := relay.RelayRequestHeaders(r.Header)
 	if environmentID == "" || timestampRaw == "" || signature == "" {
 		return false
 	}
@@ -604,7 +602,7 @@ func (r *statusRecorder) Flush() {
 func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	h, ok := r.ResponseWriter.(http.Hijacker)
 	if !ok {
-		return nil, nil, errors.New("t3go: hijacking is not supported")
+		return nil, nil, errors.New("roam: hijacking is not supported")
 	}
 	return h.Hijack()
 }
@@ -644,7 +642,7 @@ func decodeJSON(r *http.Request, v any) error {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "name": "t3go", "version": proto.ProtocolVersion, "serverId": s.ID,
+		"ok": true, "name": "roam", "version": proto.ProtocolVersion, "serverId": s.ID,
 		"listen": s.Addr(), "background": s.Config.ParentPID == 0,
 		"time": time.Now(), "uptime": time.Since(s.StartedAt).Round(time.Second).String(),
 	})
@@ -1026,7 +1024,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleOAuthToken exchanges the environment's token for a bearer access
-// token, the flow a T3 Code client uses after a pairing link.
+// token, the flow an upstream client uses after a pairing link.
 func (s *Server) handleOAuthToken(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		writeError(w, 400, "invalid", err.Error())
@@ -1142,12 +1140,12 @@ func (s *Server) upstreamEnvironment() upstream.Environment {
 
 func maxVersion(v string) string {
 	if strings.TrimSpace(v) == "" {
-		return "0.0.0-t3go"
+		return "0.0.0-roam"
 	}
 	return v
 }
 
-// handleUpstreamDescriptor answers T3 Code's discovery request.
+// handleUpstreamDescriptor answers the upstream protocol’s discovery request.
 func (s *Server) handleUpstreamDescriptor(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
@@ -1157,8 +1155,8 @@ func (s *Server) handleUpstreamDescriptor(w http.ResponseWriter, r *http.Request
 	writeJSON(w, 200, upstream.Descriptor(s.upstreamEnvironment()))
 }
 
-// handleUpstreamWS speaks the subset of T3 Code's JSON RPC that this
-// compatibility layer implements. It never mutates T3Go's own API.
+// handleUpstreamWS speaks the subset of the upstream protocol’s JSON RPC that this
+// compatibility layer implements. It never mutates Roam's own API.
 func (s *Server) handleUpstreamWS(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("orchestrationProtocol") != strconv.Itoa(upstream.ProtocolVersion) {
 		writeJSON(w, http.StatusUpgradeRequired, map[string]any{
@@ -1431,7 +1429,7 @@ func (s *Server) upstreamThread(threadID string) (upstream.Thread, []upstream.Me
 	return shellThread(thread), messages, runs, requests, true
 }
 
-// upstreamUsage aggregates T3Go's runs into the usage summary.
+// upstreamUsage aggregates Roam's runs into the usage summary.
 func (s *Server) upstreamUsage(ctx context.Context, writer *upstreamWriter, requestID json.RawMessage, payload json.RawMessage) bool {
 	var input struct {
 		SinceDay string `json:"sinceDay"`
@@ -1822,7 +1820,7 @@ func (s *Server) upstreamGitAction(ctx context.Context, writer *upstreamWriter, 
 }
 
 // featureBranchName turns a commit subject, or a default, into a branch
-// name under t3go/.
+// name under roam/.
 func featureBranchName(message string) string {
 	line := strings.TrimSpace(strings.SplitN(message, "\n", 2)[0])
 	var b strings.Builder
@@ -1846,7 +1844,7 @@ func featureBranchName(message string) string {
 	if name == "" {
 		name = "update"
 	}
-	return "t3go/" + name
+	return "roam/" + name
 }
 
 // uniqueFeatureBranch adds a suffix until name is free.
@@ -2027,7 +2025,7 @@ func (s *Server) upstreamVcsWorktree(ctx context.Context, writer *upstreamWriter
 	if target == "" {
 		target = input.RefName
 	}
-	name := strings.ReplaceAll(strings.TrimPrefix(featureBranchName(target), "t3go/"), "/", "-")
+	name := strings.ReplaceAll(strings.TrimPrefix(featureBranchName(target), "roam/"), "/", "-")
 	suffix := strings.TrimPrefix(id.New("wt"), "wt_")
 	if len(suffix) > 8 {
 		suffix = suffix[:8]
@@ -2151,7 +2149,7 @@ func (s *Server) allowedDir(cwd string) bool {
 	return s.managedWorktree(clean)
 }
 
-// upstreamDiff answers the turn and whole-thread diff requests from T3Go's
+// upstreamDiff answers the turn and whole-thread diff requests from Roam's
 // run checkpoints. Checkpoints are taken before a turn, so the range always
 // reaches the current working tree.
 func (s *Server) upstreamDiff(ctx context.Context, writer *upstreamWriter, requestID json.RawMessage, tag string, payload json.RawMessage) bool {
@@ -2220,7 +2218,7 @@ func upstreamAttachments(attachments []proto.Attachment) []upstream.Attachment {
 	return out
 }
 
-// handleAttachmentUpload receives the bytes a T3 Code client PUTs to the
+// handleAttachmentUpload receives the bytes an upstream client PUTs to the
 // URL attachments.createUploadUrl minted.
 func (s *Server) handleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 	if !s.Config.NoAuth {
@@ -2354,7 +2352,7 @@ func (s *Server) handleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, attachment.Name, time.Time{}, f)
 }
 
-// upstreamLaunch creates a thread for a T3 Code client and optionally sends
+// upstreamLaunch creates a thread for an upstream client and optionally sends
 // its first message.
 func (s *Server) upstreamLaunch(ctx context.Context, writer *upstreamWriter, requestID json.RawMessage, payload json.RawMessage) bool {
 	var input struct {
@@ -2434,7 +2432,7 @@ func permissionFromRuntimeMode(mode string) proto.PermissionMode {
 	}
 }
 
-// upstreamDispatch maps the T3 Code commands this layer understands.
+// upstreamDispatch maps the upstream commands this layer understands.
 func (s *Server) upstreamDispatch(ctx context.Context, writer *upstreamWriter, requestID json.RawMessage, payload json.RawMessage) bool {
 	var command struct {
 		Type        string                  `json:"type"`
@@ -2466,7 +2464,7 @@ func (s *Server) upstreamDispatch(ctx context.Context, writer *upstreamWriter, r
 		allow := respond.Decision == "accept" || respond.Decision == "acceptForSession" || respond.Decision == "acceptAlways"
 		message := respond.Feedback
 		if !allow && message == "" {
-			message = "Denied by the person running T3Go."
+			message = "Denied by the person running Roam."
 		}
 		if err := s.Service.ResolveApproval(ctx, respond.RequestID, proto.ApprovalDecision{Allow: allow, Message: message}); err != nil {
 			_ = writer.write(upstream.UnknownFailure(requestID, err.Error()))

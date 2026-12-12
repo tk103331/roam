@@ -1,17 +1,16 @@
 #!/bin/sh
-# Uploads the MyGo client's artifacts to the download site, next to the
-# NSGo client's files, which keep their names.
+# Uploads the Roam release artifacts to the download site.
 #
 #   ./scripts/upload-mygo.sh release
 #
 # The site is the environment server's web directory; the host comes from
-# the ssh config (t3go-server).
+# the ssh config (roam-server).
 set -eu
 cd "$(dirname "$0")/.."
 
 release=${1:-release}
-host=${T3GO_RELEASE_HOST:-t3go-server}
-remote=${T3GO_RELEASE_DIR:-/opt/t3go/web}
+host=${ROAM_RELEASE_HOST:-roam-server}
+remote=${ROAM_RELEASE_DIR:-/opt/roam/web}
 
 if [ ! -d "$release" ]; then
 	echo "no release directory: $release" >&2
@@ -19,7 +18,7 @@ if [ ! -d "$release" ]; then
 fi
 
 echo "uploading to $host:$remote"
-scp "$release"/T3Go-mygo-* "$host:$remote/"
+scp "$release"/Roam-mygo-* "$host:$remote/"
 scp "$release"/SHA256SUMS "$host:$remote/SHA256SUMS-mygo"
 ssh "$host" "ls -la '$remote' | grep -i mygo"
 echo "uploaded"

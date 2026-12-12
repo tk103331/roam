@@ -1,15 +1,15 @@
-# T3Go
+# Roam
 
 [English](README.md) · [架构](docs/architecture.md) · [API](docs/api.md) · [MIT 协议](LICENSE)
 
 ![Go](https://img.shields.io/badge/Go-1.27.3+-00ADD8?logo=go&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-T3Go 是用 Go 重写的 [T3 Code](https://github.com/pingdotgg/t3code) 环境服务，
-并附带基于 [MyGo](https://github.com/egoist/mygo) 的原生多端客户端。桌面、手机
-与 Web 共用同一份 UI 代码，Web 端以 WebAssembly 运行。
+Roam 是跨设备的编码 Agent 工作区，提供 Go 环境服务、基于
+[MyGo](https://github.com/egoist/mygo) 的 Android、macOS 和 Windows 客户端，
+以及基于 WebAssembly 的 Web 客户端。
 
-一个 T3Go 环境管理项目目录、线程与运行记录，并把 Claude Code、Codex CLI、
+一个 Roam 环境管理项目目录、线程与运行记录，并把 Claude Code、Codex CLI、
 OpenCode 作为本地 agent 进程跑起来。客户端通过 HTTP 发送动作，通过 SSE 或
 WebSocket 接收流式事件。
 
@@ -43,23 +43,23 @@ WebSocket 接收流式事件。
 ## 快速开始
 
 ```sh
-go build -o bin/t3go ./cmd/t3go
-go build -o bin/t3go-app ./cmd/t3go-app
+go build -o bin/roam ./cmd/roam
+go build -o bin/roam-app ./cmd/roam-app
 
-./bin/t3go doctor      # 检查数据目录、token 与 agent CLI
-./bin/t3go serve       # 127.0.0.1:4870，数据在 ~/.t3go
+./bin/roam doctor      # 检查数据目录、token 与 agent CLI
+./bin/roam serve       # 127.0.0.1:4870，数据在 ~/.roam
 ```
 
 `serve` 会打印 token 文件和配对链接：
 
 ```
-t3go://pair?url=http://127.0.0.1:4870&token=...
+roam://pair?url=http://127.0.0.1:4870&token=...
 ```
 
 启动客户端，在连接页粘贴配对链接：
 
 ```sh
-./bin/t3go-app
+./bin/roam-app
 ```
 
 随后添加项目目录、创建线程、选择 provider/model/权限并开始对话。
@@ -68,7 +68,7 @@ t3go://pair?url=http://127.0.0.1:4870&token=...
 
 ```sh
 ./scripts/build-web.sh
-./bin/t3go serve --web web
+./bin/roam serve --web web
 # 首页：  http://127.0.0.1:4870/
 # 网页端：http://127.0.0.1:4870/app/
 ```
@@ -83,12 +83,19 @@ t3go://pair?url=http://127.0.0.1:4870&token=...
 | `⌘,` | 设置 |
 | `⌘B` | 显示或隐藏侧栏 |
 
+## 升级到 Roam
+
+首次升级请手动安装 Roam。现有配对链接继续可用。新路径尚不存在时，Roam 会沿用已有的服务端目录和数据库。
+桌面端可沿用仍能访问的客户端数据。手机端请使用配对链接重新添加环境。
+
+使用 Relay 账号访问时，先升级环境服务端，再升级 Relay 中继，以便环境能识别新的 `X-Roam-Relay-*` 请求头。
+
 ## 远程访问
 
 服务默认只监听 loopback。要让手机或另一台机器连接，监听网络地址：
 
 ```sh
-./bin/t3go serve --listen 0.0.0.0:4870
+./bin/roam serve --listen 0.0.0.0:4870
 ```
 
 鉴权保持开启；`--no-auth` 只能配合 loopback 地址使用。
@@ -105,33 +112,33 @@ t3go://pair?url=http://127.0.0.1:4870&token=...
 
 | 命令 | 说明 |
 | --- | --- |
-| `t3go serve [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--quiet]` | 启动环境；`--web` 同时提供网页版 |
-| `t3go pair [--home DIR] [--listen HOST:PORT] [--json]` | 打印配对链接 |
-| `t3go doctor [--home DIR]` | 检查数据库、token、provider CLI 与 Git |
-| `t3go version` | 版本与平台信息 |
+| `roam serve [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--quiet]` | 启动环境；`--web` 同时提供网页版 |
+| `roam pair [--home DIR] [--listen HOST:PORT] [--json]` | 打印配对链接 |
+| `roam doctor [--home DIR]` | 检查数据库、token、provider CLI 与 Git |
+| `roam version` | 版本与平台信息 |
 
-数据目录默认为 `~/.t3go`，可用 `T3GO_HOME` 或 `--home` 覆盖：
+数据目录默认为 `~/.roam`，可用 `ROAM_HOME` 或 `--home` 覆盖：
 
 ```
-~/.t3go/
+~/.roam/
   token          # 32 字节随机 token
-  t3go.sqlite    # 状态与事件
+  roam.sqlite    # 状态与事件
   worktrees/     # 线程独立 worktree
   uploads/       # 随消息发送的附件
-  logs/t3go.log  # 服务日志
+  logs/roam.log  # 服务日志
   relay.json     # 可选，Relay 地址、环境 ID 与本机隧道凭证
 ```
 
 ## 权限模式
 
-| T3Go | Claude Code | Codex |
+| Roam | Claude Code | Codex |
 | --- | --- | --- |
 | `supervised` | `manual`，通过本地 MCP helper 询问客户端后执行 | `workspace-write` 沙箱 |
 | `accept-edits` | `acceptEdits` | `workspace-write` + `--approve-for-me` |
 | `auto` | `auto` | `workspace-write` + `--approve-for-me` |
 | `full-access` | `bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` |
 
-Claude Code 的 `supervised` 会启动本地 MCP helper（`t3go mcp`），在工具执行前
+Claude Code 的 `supervised` 会启动本地 MCP helper（`roam mcp`），在工具执行前
 询问客户端；没有审批通道时该动作会被拒绝。Codex 和 OpenCode 没有等价的
 非交互审批入口，按上表的沙箱/自动策略运行。
 
@@ -160,8 +167,8 @@ Claude Code 的 `supervised` 会启动本地 MCP helper（`t3go mcp`），在工
 ## 代码结构
 
 ```
-cmd/t3go/              CLI：serve、pair、doctor、version
-cmd/t3go-app/          MyGo 客户端入口；视图在 internal/app
+cmd/roam/              CLI：serve、pair、doctor、version
+cmd/roam-app/          MyGo 客户端入口；视图在 internal/app
 internal/app/          客户端数据层与 MyGo 视图（桌面/手机/Web 共用）
 internal/proto/        客户端与服务端共享类型
 internal/store/        SQLite schema 与查询
@@ -175,8 +182,7 @@ internal/relay/        账号、环境登记、隧道与 HMAC 授权
 internal/config/       数据目录、token 与监听地址
 ```
 
-请求流与 run 生命周期见 [docs/architecture.md](docs/architecture.md)；上游
-T3 Code 协议覆盖进度见 [docs/upstream-compat.md](docs/upstream-compat.md)。
+请求流与 run 生命周期见 [docs/architecture.md](docs/architecture.md)。
 
 ## 本地开发
 
@@ -193,8 +199,8 @@ UI 测试使用 MyGo 的 `ui.NewTester`。一条命令启动完整本地栈：
 ```
 
 它会在 `127.0.0.1:4870` 启动环境、构建网页端并打开桌面端。数据目录为
-`.dev/t3go`，可用 `T3GO_DEV_HOME`、`T3GO_DEV_LISTEN`、`T3GO_DEV_WEB`、
-`T3GO_DEV_APP` 调整。
+`.dev/roam`，可用 `ROAM_DEV_HOME`、`ROAM_DEV_LISTEN`、`ROAM_DEV_WEB`、
+`ROAM_DEV_APP` 调整。
 
 打包桌面端或移动端：
 
@@ -204,7 +210,7 @@ UI 测试使用 MyGo 的 `ui.NewTester`。一条命令启动完整本地栈：
 ./scripts/build-app.sh ios_simulator
 ```
 
-桌面端也接受 `T3GO_SERVER`、`T3GO_TOKEN` 直接连接，以及 `T3GO_CLIENT_DATA`
+桌面端也接受 `ROAM_SERVER`、`ROAM_TOKEN` 直接连接，以及 `ROAM_CLIENT_DATA`
 指定独立的客户端数据目录，便于脚本或 IDE 调试。
 
 ## 发布
@@ -216,13 +222,13 @@ UI 测试使用 MyGo 的 `ui.NewTester`。一条命令启动完整本地栈：
    - `CHANGELOG.md`（`## X.Y.Z` 段落，也是应用内显示的更新说明）
 2. 提交，打标签 `vX.Y.Z`，推送标签。
 3. [发布工作流](.github/workflows/release-mygo.yml) 在标签上运行：测试、
-   校验标签与 `mygo.json` 一致、用 `scripts/release-mygo.sh` 构建全部平台，
-   并创建 GitHub Release，附带 `T3Go-mygo-X.Y.Z-*` 产物与 `SHA256SUMS`。
+   校验标签与 `mygo.json` 一致、用 `scripts/release-mygo.sh` 构建 Android、macOS 和 Windows 安装包，
+   并创建 GitHub Release，附带 `Roam-mygo-X.Y.Z-*` 产物与 `SHA256SUMS`。
 
 桌面端通过 MyGo 的签名更新自更新：工作流用 `MYGO_UPDATER_PRIVATE_KEY`
 （Ed25519 私钥，存在仓库 Secret 中）签名各平台的更新包，并随 Release 上传
 `update-<target>.json`。安装版在“设置 → 关于”检查并安装更新；开发构建不带
-更新源，需要重新构建。私钥只存在于本机 `~/.config/t3go/update-keys/` 与
+更新源，需要重新构建。私钥只存在于本机 `~/.config/roam/update-keys/` 与
 GitHub Secret，切勿提交。
 
 本地构建与打包：
@@ -233,7 +239,7 @@ GitHub Secret，切勿提交。
 ```
 
 `scripts/upload-mygo.sh` 会把产物复制到 SSH 配置里的下载站点
-（默认 `t3go-server` 的 `/opt/t3go/web`）。工作流只发布 GitHub Release；
+（默认 `roam-server` 的 `/opt/roam/web`）。工作流只发布 GitHub Release；
 部署到自建服务器仍由运维步骤完成。
 
 ## 已知限制
@@ -247,12 +253,10 @@ GitHub Secret，切勿提交。
 - 语音听写仅在系统提供识别器时出现（macOS/iOS），其他平台没有麦克风按钮。
 - 审批目前只覆盖 Claude Code；run 结束时未回答的审批会自动拒绝。
 - 网页端由环境同源提供，地址和 token 保存在浏览器 `localStorage`。
-- 上游 T3 Code 协议只覆盖了一部分，见
-  [docs/upstream-compat.md](docs/upstream-compat.md)。
 - 单设备授权与撤销、平台安全凭证存储、局域网自动发现、多副本中继尚未实现。
 - 排队消息在客户端重新打开后暂停，需要明确恢复；发送结果不明的消息保留原请求
   ID，可安全重试。
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 T3Go contributors.
+[MIT](LICENSE)

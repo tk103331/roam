@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // Window controls can occupy either edge, and must remain clear as the

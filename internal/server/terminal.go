@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/terminal"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/terminal"
 )
 
 // handleEnsureTerminal starts or reuses the thread's shell.

@@ -1,12 +1,13 @@
 package app
 
 import (
+	_ "embed"
 	"runtime"
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/app/icons/lucide"
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/app/icons/lucide"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // touch reports whether the pointing device is a finger, so the layout
@@ -125,15 +126,16 @@ func errorNote(c *ui.Context, s string) {
 	ui.Text(c, s).FontSize(12).TextColor(c.Theme().Danger).MaxLines(3)
 }
 
-// brandWordmark is a minimal two-color T3Go wordmark with emphasis on T3.
+//go:embed roam-mark.svg
+var roamMarkSVG []byte
+
+var roamMark = ui.MustParseSVG(roamMarkSVG)
+
+// brandWordmark pairs the Roam symbol with its name on all clients.
 func brandWordmark(c *ui.Context, size float32) ui.Element {
-	goSize := size * 0.62
-	if goSize < 8 {
-		goSize = 8
-	}
-	return ui.Row(c).AlignItems(ui.Baseline).Gap(1).Children(func() {
-		ui.Text(c, "T3").FontSize(size).Bold().TextColor(c.Theme().Accent)
-		ui.Text(c, "go").FontSize(goSize).FontWeight(600).TextColor(c.Theme().TextMuted)
+	return ui.Row(c).AlignItems(ui.Center).Gap(size * 0.3).Children(func() {
+		ui.Image(c, roamMark).Size(max(size, 14), max(size, 14)).Shrink(0)
+		ui.Text(c, "Roam").FontSize(size).Bold().TextColor(c.Theme().Text)
 	})
 }
 

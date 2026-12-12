@@ -5,8 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/app/icons/lucide"
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/app/icons/lucide"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // narrowView is the phone layout: the list of threads, or the open
@@ -152,10 +152,7 @@ func (s *Session) mobileSurfaceView(c *ui.Context) {
 	})
 }
 
-// dialogs draws this session's dialogs above its views.
-//
-// The dialogs are the desktop ones, each keeping the behaviour its old
-// NSGo dialog had.
+// dialogs draws the shared desktop and mobile dialogs above the session view.
 func (s *Session) dialogs(c *ui.Context) {
 	newProjectDialog(c, s)
 	approvalDialog(c, s)
@@ -172,7 +169,9 @@ func (s *Session) dialogs(c *ui.Context) {
 	restoreDialog(c, s)
 	fileEntryDialog(c, s)
 	settingsDialog(c, s)
-	credentialsDialog(c, s)
+	if s.manager == nil {
+		credentialsDialog(c, s)
+	}
 	environmentAliasDialog(c, s)
 	s.mobileCommitSheet(c)
 }

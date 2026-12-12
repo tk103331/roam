@@ -7,8 +7,8 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // TestUITerminalExitedShell opens the thread's terminal, ends the shell,

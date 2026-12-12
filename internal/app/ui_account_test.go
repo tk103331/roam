@@ -10,9 +10,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 func TestUISettingsAccount(t *testing.T) {
@@ -120,7 +120,7 @@ func TestUIAccountEnvironmentInformation(t *testing.T) {
 	}, "the direct environment connection")
 	m := tester.manager
 	profile := session.profile
-	profile.Name, profile.Hostname = "T3Go", "Local-Mac"
+	profile.Name, profile.Hostname = "Roam", "Local-Mac"
 	profile.System = &proto.SystemInfo{OS: "macOS", OSVersion: "15.0", Arch: "arm64"}
 	m.update(profile)
 	m.accountServer = "https://relay.example.test"

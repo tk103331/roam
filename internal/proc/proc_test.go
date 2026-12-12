@@ -52,10 +52,10 @@ func countPrefix(env []string, prefix string) int {
 
 func TestDirKeepsTheRestOfTheEnvironment(t *testing.T) {
 	cmd := exec.Command("true")
-	cmd.Env = []string{"PATH=/bin", "T3GO_TEST_MARKER=1"}
+	cmd.Env = []string{"PATH=/bin", "ROAM_TEST_MARKER=1"}
 	Dir(cmd, "/tmp")
 	env := strings.Join(cmd.Env, "\n")
-	if !strings.Contains(env, "PATH=/bin") || !strings.Contains(env, "T3GO_TEST_MARKER=1") {
+	if !strings.Contains(env, "PATH=/bin") || !strings.Contains(env, "ROAM_TEST_MARKER=1") {
 		t.Fatalf("environment lost entries: %v", cmd.Env)
 	}
 }

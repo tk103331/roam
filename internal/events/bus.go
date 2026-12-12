@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/store"
 )
 
 // Bus publishes events to WebSocket subscribers.
@@ -40,7 +40,7 @@ func (b *Bus) Publish(ctx context.Context, e proto.Event) proto.Event {
 	}
 	seq, err := b.store.AppendEvent(ctx, e, data)
 	if err != nil {
-		log.Printf("t3go: record event: %v", err)
+		log.Printf("roam: record event: %v", err)
 	}
 	e.Seq = seq
 
@@ -88,6 +88,6 @@ func (b *Bus) LastSeq(ctx context.Context) int64 {
 // Prune keeps the newest retain events.
 func (b *Bus) Prune(ctx context.Context, retain int) {
 	if err := b.store.PruneEvents(ctx, retain); err != nil {
-		log.Printf("t3go: prune events: %v", err)
+		log.Printf("roam: prune events: %v", err)
 	}
 }

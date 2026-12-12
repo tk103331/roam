@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/tk/t3go/internal/environment"
+	"github.com/tk103331/roam/internal/environment"
 )
 
 func TestRelayIsolationStreamingWebSocketAndRevocation(t *testing.T) {

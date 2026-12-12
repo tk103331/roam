@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // TestUIDevices lists a simulator, boots it and shows its screen, with a

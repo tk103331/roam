@@ -1,4 +1,4 @@
-// Package id makes the short, sortable identifiers T3Go stores.
+// Package id makes the short, sortable identifiers Roam stores.
 package id
 
 import (

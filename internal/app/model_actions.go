@@ -9,18 +9,24 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // connectProfile connects to one saved profile, or re-establishes it
 // after a failure. It is the data layer's single reconnection path.
 func (s *Session) connectProfile(profile client.EnvironmentProfile) {
+	s.connectWithRoutes(profile, "", nil)
+}
+
+// connectWithRoutes commits a proposed profile only after it connects.
+func (s *Session) connectWithRoutes(profile client.EnvironmentProfile, newAddress string, complete func(error)) {
 	wasConnected := s.connected
 	if wasConnected {
-		s.saveEnvironmentSession()
+		s.persistView()
 	}
+	previous := s.client()
 	s.connectionAttempt++
 	attempt := s.connectionAttempt
 	s.connecting = true
@@ -28,27 +34,43 @@ func (s *Session) connectProfile(profile client.EnvironmentProfile) {
 	go func() {
 		ctx, cancel := context.WithTimeout(s.lifetime, 15*time.Second)
 		defer cancel()
-		c, st, err := client.ConnectEnvironment(ctx, profile)
+		var err error
+		var c *client.Client
+		var st proto.State
+		if newAddress != "" {
+			// Check this exact address before saving it, even if an older route works.
+			addressCtx, stopAddress := context.WithTimeout(ctx, 6*time.Second)
+			if profile.Preference == "relay-only" {
+				_, err = client.New(newAddress, "").Probe(addressCtx, profile.ID, profile.PublicKey)
+			} else {
+				candidate := profile
+				candidate.Preference = "direct-only"
+				candidate.Routes = []client.Route{{URL: newAddress, Kind: "direct"}}
+				c, st, err = client.ConnectEnvironment(addressCtx, candidate)
+			}
+			stopAddress()
+		}
+		if err == nil && c == nil {
+			c, st, err = client.ConnectEnvironment(ctx, profile)
+		}
 		s.post(func() {
 			if attempt != s.connectionAttempt {
 				return
 			}
 			s.connecting = false
 			if err != nil {
-				if client.IsAuthorizationError(err) {
-					s.transportBlocked = true
+				if complete != nil {
+					complete(err)
+					return
 				}
+				message := friendlyError(err)
 				if s.showCredentials {
-					s.credentialError = friendlyError(err)
+					s.credentialError = message
 				} else {
-					s.connErr = friendlyError(err)
+					s.connErr = message
 				}
-				if wasConnected {
-					if client.IsAuthorizationError(err) {
-						s.blockTransport(err)
-					} else if !s.transportBlocked {
-						s.startStream(s.client(), s.eventSeq)
-					}
+				if client.IsAuthorizationError(err) && (previous == nil || previous.Token == profile.Token) {
+					s.blockTransport(err)
 				}
 				return
 			}
@@ -63,7 +85,7 @@ func (s *Session) connectProfile(profile client.EnvironmentProfile) {
 					environmentID = client.LegacyEnvironmentID(c.BaseURL)
 				}
 				if existing := s.manager.sessions[environmentID]; existing != nil && existing != s {
-					if err := existing.adoptEnvironment(profile, c, st); err != nil {
+					if err := existing.adoptEnvironment(profile, c, st, true); err != nil {
 						s.connErr = i18n.T("Could not save environment: ") + err.Error()
 						return
 					}
@@ -74,19 +96,23 @@ func (s *Session) connectProfile(profile client.EnvironmentProfile) {
 					return
 				}
 			}
-			if err := s.adoptEnvironment(profile, c, st); err != nil {
+			if err := s.adoptEnvironment(profile, c, st, complete == nil); err != nil {
+				if complete != nil {
+					complete(err)
+					return
+				}
 				message := i18n.T("Could not save environment: ") + err.Error()
 				if s.showCredentials {
 					s.credentialError = message
 				} else {
 					s.connErr = message
 				}
-				if wasConnected && !s.transportBlocked {
-					s.startStream(s.client(), s.eventSeq)
-				}
 				return
 			}
 			s.finishConnection(c, st, wasConnected)
+			if complete != nil {
+				complete(nil)
+			}
 		})
 	}()
 }
@@ -104,9 +130,7 @@ func (s *Session) finishConnection(c *client.Client, st proto.State, wasConnecte
 		s.beginSettingsDraft()
 	}
 	s.transportBlocked = false
-	s.showCredentials = false
-	s.credentialToken = ""
-	s.credentialError = ""
+	s.closeCredentials()
 	s.routeRecovery.enter(time.Now(), routeKind(s.profile.Routes, c.BaseURL))
 	s.eventSeq = st.Seq
 	s.markOnline()

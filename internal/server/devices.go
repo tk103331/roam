@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/access"
-	"github.com/tk/t3go/internal/id"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/access"
+	"github.com/tk103331/roam/internal/id"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/store"
 )
 
 // maxDeviceGrants caps the tokens one environment hands out, so a script

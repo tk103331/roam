@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // cmdMCP is the stdio MCP server a supervised provider runs to ask the
@@ -29,12 +29,12 @@ func cmdMCP(args []string) int {
 		return 2
 	}
 	if *baseURL == "" || *threadID == "" {
-		fmt.Fprintln(os.Stderr, "t3go mcp: --url and --thread are required")
+		fmt.Fprintln(os.Stderr, "roam mcp: --url and --thread are required")
 		return 2
 	}
 	client := &approvalClient{baseURL: strings.TrimRight(*baseURL, "/"), token: *token, threadID: *threadID, runID: *runID}
 	if err := serveMCP(os.Stdin, os.Stdout, client); err != nil {
-		fmt.Fprintf(os.Stderr, "t3go mcp: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam mcp: %v\n", err)
 		return 1
 	}
 	return 0
@@ -138,7 +138,7 @@ func serveMCP(in io.Reader, out io.Writer, client *approvalClient) error {
 			err := reply(request.ID, map[string]any{
 				"protocolVersion": protocol,
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "t3go", "version": version},
+				"serverInfo":      map[string]any{"name": "roam", "version": version},
 			}, nil)
 			if err != nil {
 				return err
@@ -150,7 +150,7 @@ func serveMCP(in io.Reader, out io.Writer, client *approvalClient) error {
 		case "tools/list":
 			if err := reply(request.ID, map[string]any{"tools": []map[string]any{{
 				"name":        "approve",
-				"description": "Ask the person running this T3Go environment to allow or deny a tool call.",
+				"description": "Ask the person running this Roam environment to allow or deny a tool call.",
 				"inputSchema": map[string]any{"type": "object", "additionalProperties": true},
 			}}}, nil); err != nil {
 				return err

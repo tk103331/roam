@@ -11,10 +11,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/tk/t3go/internal/access"
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/id"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/access"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/id"
+	"github.com/tk103331/roam/internal/store"
 )
 
 // pairDeviceToken stores a new device grant and returns the token the
@@ -52,7 +52,7 @@ func cmdDevices(args []string) int {
 	case "revoke":
 		return cmdRevokeDevice(args)
 	default:
-		fmt.Fprintf(os.Stderr, "t3go devices: unknown action %q\n\n", action)
+		fmt.Fprintf(os.Stderr, "roam devices: unknown action %q\n\n", action)
 		usage()
 		return 2
 	}
@@ -60,29 +60,29 @@ func cmdDevices(args []string) int {
 
 func cmdListDevices(args []string) int {
 	fs := flag.NewFlagSet("devices", flag.ExitOnError)
-	home := fs.String("home", "", "data directory (default $T3GO_HOME or ~/.t3go)")
+	home := fs.String("home", "", "data directory (default $ROAM_HOME or ~/.roam)")
 	jsonOut := fs.Bool("json", false, "print the devices as JSON")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "t3go devices: put the action and its arguments after the flags, as in `t3go devices --home DIR list`")
+		fmt.Fprintln(os.Stderr, "roam devices: put the action and its arguments after the flags, as in `roam devices --home DIR list`")
 		return 2
 	}
 	cfg, err := config.Load(*home, "", false)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	st, err := store.Open(config.DBPath(cfg.Home))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	defer st.Close()
 	devices, err := st.Devices(context.Background())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	if *jsonOut {
@@ -106,7 +106,7 @@ func cmdListDevices(args []string) int {
 		return 0
 	}
 	if len(devices) == 0 {
-		fmt.Println("No paired devices. Pair one with `t3go pair --device NAME`.")
+		fmt.Println("No paired devices. Pair one with `roam pair --device NAME`.")
 		return 0
 	}
 	table := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
@@ -132,7 +132,7 @@ func deviceStatus(device store.Device) string {
 
 func cmdAddDevice(args []string) int {
 	fs := flag.NewFlagSet("devices add", flag.ExitOnError)
-	home := fs.String("home", "", "data directory (default $T3GO_HOME or ~/.t3go)")
+	home := fs.String("home", "", "data directory (default $ROAM_HOME or ~/.roam)")
 	label := fs.String("label", "", "name the device list shows")
 	listen := fs.String("listen", "", "server address as clients reach it (default 127.0.0.1:4870)")
 	jsonOut := fs.Bool("json", false, "print the URL and token as JSON")
@@ -147,26 +147,26 @@ func cmdAddDevice(args []string) int {
 func printDevicePairing(home, label, listen string, useRelay, jsonOut bool) int {
 	cfg, err := config.Load(home, listen, false)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	token, err := pairDeviceToken(cfg.Home, label)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	url := pairingURL(cfg.Listen, token)
 	if useRelay {
 		credentials, err := loadRelay(cfg.Home)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "t3go: no saved relay configuration")
+			fmt.Fprintln(os.Stderr, "roam: no saved relay configuration")
 			return 1
 		}
 		url = relayPairing(credentials, token)
 	}
 	if jsonOut {
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"url": cfg.Listen, "token": token,
-			"pairing": url, "t3": upstreamPairingURL(cfg.Listen, token)})
+			"pairing": url})
 		return 0
 	}
 	fmt.Println(url)
@@ -175,36 +175,36 @@ func printDevicePairing(home, label, listen string, useRelay, jsonOut bool) int 
 
 func cmdRevokeDevice(args []string) int {
 	fs := flag.NewFlagSet("devices revoke", flag.ExitOnError)
-	home := fs.String("home", "", "data directory (default $T3GO_HOME or ~/.t3go)")
+	home := fs.String("home", "", "data directory (default $ROAM_HOME or ~/.roam)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		fmt.Fprintln(os.Stderr, "t3go devices revoke: put the flags before the device id")
+		fmt.Fprintln(os.Stderr, "roam devices revoke: put the flags before the device id")
 		return 2
 	}
 	deviceID := strings.TrimSpace(fs.Arg(0))
 	if !id.Valid(deviceID) {
-		fmt.Fprintln(os.Stderr, "t3go devices revoke: name the device id from `t3go devices`")
+		fmt.Fprintln(os.Stderr, "roam devices revoke: name the device id from `roam devices`")
 		return 2
 	}
 	cfg, err := config.Load(*home, "", false)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	st, err := store.Open(config.DBPath(cfg.Home))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	defer st.Close()
 	if err := st.RevokeDevice(context.Background(), deviceID, time.Now().UTC()); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			fmt.Fprintln(os.Stderr, "t3go devices revoke: no device has that id")
+			fmt.Fprintln(os.Stderr, "roam devices revoke: no device has that id")
 			return 1
 		}
-		fmt.Fprintf(os.Stderr, "t3go: %v\n", err)
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	fmt.Printf("revoked %s\n", deviceID)

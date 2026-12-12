@@ -3,7 +3,7 @@ package app
 import (
 	"time"
 
-	"github.com/tk/t3go/internal/client"
+	"github.com/tk103331/roam/internal/client"
 )
 
 const (

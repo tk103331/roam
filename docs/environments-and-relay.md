@@ -39,14 +39,20 @@ Relay 是可选的远程访问通道，不应成为本机或同一 Wi-Fi 使用�
 
 - SQLite 中保存 Ed25519 环境身份。`environmentId` 是公钥的 base64url 表示，
   服务重启与地址变更不改变身份；`Server.ID` 仍表示一次启动实例。
-- 客户端在 Settings → Environments 中管理连接、别名、默认环境、忘记连接及路线偏好。
-  草稿、附件草稿、排队消息、选中线程、固定线程、模型缓存按环境隔离。
+- 初次连接可输入地址和 Token、粘贴配对链接、导入二维码图片，或登录 Relay 自动发现环境。
+  已在使用工作区时，可从设置的「环境」页添加连接，当前会话会继续显示。连接页和设置页
+  使用同一份环境列表，显示当前环境、默认环境、连接状态与地址，并提供切换、重连、改别名和更新凭证的入口。
+  默认环境用于没有打开会话时的新建项目，以及手机首页的新建会话。设置默认值不会切换当前工作区。
+- 移除手动配对的环境前需要确认。客户端清除保存的地址和凭证，并取消该会话的请求和订阅。
+  本地草稿、附件草稿、排队消息、选中线程、固定线程和模型缓存仍按环境保存。
+  本机环境由客户端管理，通过 Relay 账号发现的环境随该账号的登录与授权状态管理。
+- 更新 Token 时，当前工作区保持打开。新 Token 验证成功后才保存，校验失败会保留原凭证和仍可用的连接。
 - 各环境保持独立连接，侧栏同时按环境展示所有项目和会话。选择会话时自动使用
   它所属环境的连接，保存原会话的输入，不中断其他环境的事件订阅。
   重启客户端后，保存的排队消息需要手动恢复。
 - Relay 账号可注册或登录。登录后客户端立即列出该账号拥有的环境；新环境自动
-  保存并连接，重启客户端会静默刷新，账号会话失效时要求重新登录。已有局域网
-  直连或本机 loopback 配置不会被覆盖，只追加 Relay 回退路线。
+  保存并连接，重启客户端会静默刷新，账号会话失效时要求重新登录。手动配对的环境
+  保留原有 Token 和路线偏好，账号发现只补充 Relay 地址。
 - 新建项目可以选择目标环境。目录浏览、新建文件夹和项目创建均在所选环境执行；
   更换目标会清空原目录选择，过期的目录响应不会覆盖新目标。
 - 设置中的 General、Providers、Usage、Worktrees、About 可以独立选择目标环境，
@@ -56,10 +62,13 @@ Relay 是可选的远程访问通道，不应成为本机或同一 Wi-Fi 使用�
 - 手机首页按 Pinned、Working、Settled 聚合所有环境的会话，每条展示项目缩写、
   所属机器与更新时间。长按可固定、重命名、归档、删除，顶部搜索可跨环境查找会话。
   底部提供会话、项目/Git、用量、设置与新建会话入口。
-- 配对链接可包含直连和中继地址及固定身份。每条候选路线先验证随机挑战签名，
-  再发送 Token；直连优先，失败时尝试中继。模式为 Auto、Direct、Relay。
+- 在「环境 → 路线」可以查看保存的地址和正在使用的路线。已验证身份的手动配对环境可设为
+  自动、仅直连或仅中继，也可以添加新直连地址、移除旧直连地址。Roam 验证新地址的环境身份后，
+  按所选偏好尝试连接。验证或连接失败时，已保存的配置和原有连接继续保留。
+  本机和 Relay 账号管理的环境可查看由客户端或账号维护的路线。
+- 配对链接可包含直连和中继地址及固定身份。每条候选路线在收到 Token 之前先验证挑战签名。
 - 事件流故障可触发换路线；失败路线冷却 30 秒。使用中继至少 45 秒后，
-  每 30 秒检查直连，连续两次成功才恢复直连。Relay 模式不探测直连。
+  每 30 秒检查直连，连续两次成功才恢复直连。探测失败时继续使用正常的中继连接。仅中继模式不探测直连。
   尚未接入平台网络状态或前后台监听。
 - HTTP、附件流、SSE 与终端 WebSocket 通过同一隧道转发。隧道断开后退避重连，
   中继撤销登记会关闭现有隧道及其活动流。
@@ -71,7 +80,7 @@ Relay 是可选的远程访问通道，不应成为本机或同一 Wi-Fi 使用�
   删除运行记录也不会使该请求再次执行；环境重启后返回 run 的实际恢复状态。
   未确认消息保持暂停，可显式查询回执或用原请求重试，不自动重放业务写入或终端输入。
   未声明 `idempotentMessages` 的旧服务端沿用手动检查流程。
-- `t3go serve --no-agent` 让环境不执行任何 Agent 任务：会话、项目、文件、
+- `roam serve --no-agent` 让环境不执行任何 Agent 任务：会话、项目、文件、
   用量和中继照常服务，发送消息、重试和侧栏提问返回 403，不写运行记录、
   不拉起 provider 进程。
 
@@ -80,7 +89,7 @@ Relay 是可选的远程访问通道，不应成为本机或同一 Wi-Fi 使用�
 先在公网主机上运行中继。该服务也可以提供自己的执行环境与 Web 客户端：
 
 ```sh
-t3go serve --home /srv/t3go --listen 0.0.0.0:4870 --relay --web web
+roam serve --home /srv/roam --listen 0.0.0.0:4870 --relay --web web
 ```
 
 在前面配置可信 HTTPS 反向代理，并允许 WebSocket Upgrade 和 SSE 长连接，
@@ -105,13 +114,13 @@ Token 的 SHA-256 摘要，默认会话有效期为 30 天。
 是电脑自己的数据目录）：
 
 ```sh
-t3go relay --home /path/to/local-data \
+roam relay --home /path/to/local-data \
   --server https://relay.example.com \
   --user-token-file /path/to/user-token \
   --direct-url http://192.168.1.20:4870
 
-t3go serve --home /path/to/local-data --listen 0.0.0.0:4870 --connect-relay
-t3go pair --home /path/to/local-data --relay
+roam serve --home /path/to/local-data --listen 0.0.0.0:4870 --connect-relay
+roam pair --home /path/to/local-data --relay
 ```
 
 `--direct-url` 可省略，此时只走中继，电脑服务可继续只监听 loopback。
@@ -122,14 +131,14 @@ t3go pair --home /path/to/local-data --relay
 
 ### 设备授权与撤销
 
-`$T3GO_HOME/token` 是这台机器的所有者凭据，始终有效，保留给本机客户端和
+`$ROAM_HOME/token` 是这台机器的所有者凭据，始终有效，保留给本机客户端和
 CLI。给其他设备配对时，改用每台设备自己的 Token，这样丢了一台只需要撤销它：
 
 ```sh
-t3go pair --device "Pixel 8"   # 打印带该设备 Token 的配对链接
-t3go pair --device "Pixel 8" --relay   # 同上，但用已登记的中继路线
-t3go devices                    # 列出已配对设备、最近使用时间与状态
-t3go devices revoke dev_...     # 撤销一台设备
+roam pair --device "Pixel 8"   # 打印带该设备 Token 的配对链接
+roam pair --device "Pixel 8" --relay   # 同上，但用已登记的中继路线
+roam devices                    # 列出已配对设备、最近使用时间与状态
+roam devices revoke dev_...     # 撤销一台设备
 ```
 
 桌面端 Settings → Access 的 **Paired devices** 可以命名配对、复制链接或扫码，
@@ -154,14 +163,14 @@ t3go devices revoke dev_...     # 撤销一台设备
 Agent 任务：
 
 ```sh
-t3go serve --home /srv/t3go --listen 0.0.0.0:4870 --relay --web web --no-agent
+roam serve --home /srv/roam --listen 0.0.0.0:4870 --relay --web web --no-agent
 ```
 
 开启后，服务端仍提供会话、项目、文件、用量和中继转发，但任何创建运行的请求
 都被拒绝：发送消息、重试和侧栏提问返回 403
 `this environment does not run agent tasks`，不写入运行记录，也不拉起 provider
 进程。该开关只影响本进程；在 systemd 单元的 `ExecStart` 追加 `--no-agent`
-并 `systemctl restart t3go` 即可生效。
+并 `systemctl restart roam` 即可生效。
 
 注意：终端接口（`/api/v1/terminals`）不在此开关内，仍能执行 shell 命令；
 只需要中继转发的环境应另外收紧终端访问。
@@ -174,7 +183,7 @@ t3go serve --home /srv/t3go --listen 0.0.0.0:4870 --relay --web web --no-agent
 连接，Update token 验证并更新访问凭证。Forget 删除本机保存的连接凭证，
 保留本机草稿和远端项目。正在运行的任务不因选择其他会话而停止。
 
-环境使用自定义别名或服务端名称；默认的 `T3Go` 名称自动显示为主机地址。
+环境使用自定义别名或服务端名称；默认的 `Roam` 名称自动显示为主机地址。
 同名环境会附加地址，共用同一中继或地址时再附加简短环境标识，保证可区分。
 侧栏、会话标题、新建项目和目录选择均使用同一显示名称。
 
@@ -200,7 +209,7 @@ HTTP 局域网地址；不可达时使用中继，Direct 模式不回退。
 撤销某个环境的中继登记：
 
 ```sh
-t3go relay --home /path/to/local-data \
+roam relay --home /path/to/local-data \
   --server https://relay.example.com \
   --user-token-file /path/to/user-token \
   --revoke ENVIRONMENT_ID
@@ -292,9 +301,9 @@ Relay 运营者仍能读取经过中转的业务内容，没有端到端加密�
 | `internal/proto/types.go` | `State.ServerID` 和单个环境快照 | 增加可协商的身份、启动实例和能力字段 |
 | `internal/client/client.go` | 单个 `BaseURL`、Token | 保留请求层，增加会话和路线选择层 |
 | `internal/client/stream.go` | 在同一地址退避重连、按序号续传 | 游标移入环境会话，跨路线恢复并检测重放缺口 |
-| `cmd/t3go-app/state.go` | 单连接，全局草稿和固定线程键 | 环境注册表、独立状态与异步回调归属 |
-| `cmd/t3go-app/state.go` | `disconnect` 清空当前队列和附件状态 | 拆分切换、暂时断开、忘记环境 |
-| `cmd/t3go-app/terminal.go` | WebView 中的 JavaScript 自建 WebSocket | 纳入环境路线、凭证和证书策略 |
+| 客户端连接状态 | 单连接，全局草稿和固定线程键 | 环境注册表、独立状态与异步回调归属 |
+| 客户端断开连接 | `disconnect` 清空当前队列和附件状态 | 拆分切换、暂时断开、忘记环境 |
+| 终端客户端 | WebView 中的 JavaScript 自建 WebSocket | 纳入环境路线、凭证和证书策略 |
 | `internal/server/server.go` | 环境 Bearer token + 每设备可撤销 Token（已实现） | 一次性配对凭证与设备会话 |
 | `internal/server/server.go` | `/api/v1/devices` 表示模拟器 | 环境使用独立的 `/environments` 命名 |
 
@@ -379,7 +388,7 @@ Relay 运营者仍能读取经过中转的业务内容，没有端到端加密�
 | Socket/资源票据 | 浏览器终端、图片和附件入口 | 短时、限定环境、用途和资源 |
 
 中继访问权限与环境 API 权限分别校验。拟议的原生 HTTP 转发使用独立的
-中继授权头，例如 `X-T3Go-Relay-Authorization`；`Authorization` 留给环境
+中继授权头，例如 `X-Roam-Relay-Signature`；`Authorization` 留给环境
 设备会话。中继验证后移除自己的凭证头，不覆盖环境凭证。
 
 WebSocket 和无法添加授权头的资源请求使用先经鉴权签发的短期票据；票据
@@ -419,7 +428,7 @@ Web 端不能假定支持原生证书固定，也不能假定 HTTPS 页面能访
 独立数据流承载不同连接，避免一个 SSE 长连接占用全部请求处理能力；具体复用库
 在实现阶段评估并固定版本，不自创聊天或终端业务协议。
 
-每条数据流只允许进入本地配置好的 T3Go 入口，不接受云端指定任意 IP、
+每条数据流只允许进入本地配置好的 Roam 入口，不接受云端指定任意 IP、
 端口、文件路径或 URL。电脑绑定的中继有明确身份，禁止将凭证转发到其他主机。
 
 断线重连采用退避与抖动，限制上限；有心跳、握手超时、并发流和缓冲区限制。
@@ -605,7 +614,7 @@ SQLite 中的幂等记录与 run/线程创建原子提交；涉及启动进程�
 ### P3：反向隧道（基础转发已实现，统一票据待实现）
 
 新增 `internal/relay`，实现绑定、隧道会话、按环境代理、票据、状态与连接清理，
-通过 `cmd/t3go` 的显式配置接入启动生命周期。
+通过 `cmd/roam` 的显式配置接入启动生命周期。
 
 验收：同一中继连接两台电脑，REST、SSE、附件与终端都正确隔离；大上传不阻塞
 其他请求；伪造环境 ID 无法越权；隧道重连时旧清理不误删新会话；新会话不使用

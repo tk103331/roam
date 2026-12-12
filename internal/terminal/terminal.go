@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	gopty "github.com/aymanbagabas/go-pty"
-	"github.com/tk/t3go/internal/id"
+	"github.com/tk103331/roam/internal/id"
 )
 
 // ErrNotFound says no session has that id.
@@ -202,7 +202,7 @@ func start(sessionID, threadID, dir, shell string, args []string, onExit func(*S
 	}
 	cmd := term.Command(shell, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "T3GO_TERMINAL=1")
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "ROAM_TERMINAL=1")
 	if err := cmd.Start(); err != nil {
 		_ = term.Close()
 		return nil, err

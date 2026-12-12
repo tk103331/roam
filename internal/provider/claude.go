@@ -8,12 +8,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // Claude runs Claude Code in its stream-json print mode.
 //
-// The CLI keeps its own authenticated session store. T3Go gives it the
+// The CLI keeps its own authenticated session store. Roam gives it the
 // project as its working directory and resumes the conversation by the
 // session id Claude reports. A supervised turn asks the environment's
 // person through the mcp helper; without one, anything that would prompt
@@ -67,7 +67,7 @@ func claudeArgs(turn Turn, mcpConfig string) []string {
 	if turn.Permission == proto.PermissionSupervised && !turn.Plan {
 		if mcpConfig != "" {
 			args = append(args, "--mcp-config", mcpConfig, "--permission-prompts", "host",
-				"--permission-prompt-tool", "mcp__t3go__approve")
+				"--permission-prompt-tool", "mcp__roam__approve")
 		} else {
 			args = append(args, "--permission-prompts", "none")
 		}
@@ -87,7 +87,7 @@ func writeApprovalConfig(turn Turn) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	raw, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"t3go": map[string]any{
+	raw, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"roam": map[string]any{
 		"command": executable,
 		"args": []string{"mcp", "--url", turn.ApprovalURL, "--token", turn.ApprovalToken,
 			"--thread", turn.ThreadID, "--run", turn.RunID},
@@ -95,7 +95,7 @@ func writeApprovalConfig(turn Turn) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	file, err := os.CreateTemp("", "t3go-mcp-*.json")
+	file, err := os.CreateTemp("", "roam-mcp-*.json")
 	if err != nil {
 		return "", err
 	}

@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/id"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/provider"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/id"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/provider"
 )
 
 // Send starts a run for prompt in a thread.
@@ -265,7 +265,7 @@ func (s *Service) execute(ctx context.Context, thread proto.Thread, dir string, 
 	if ref, err := git.Checkpoint(ctx, dir, thread.ID, run.ID); err == nil {
 		run.Checkpoint = ref
 		if err := s.Store.SetRunCheckpoint(context.Background(), run.ID, ref); err != nil {
-			s.Log.Printf("t3go: record checkpoint: %v", err)
+			s.Log.Printf("roam: record checkpoint: %v", err)
 		}
 	}
 
@@ -327,7 +327,7 @@ func (s *runSink) sessionChanged(id string) {
 	defer cancel()
 	thread, err := s.svc.Store.SetProviderSession(ctx, thread.ID, thread.Provider, id)
 	if err != nil {
-		s.svc.Log.Printf("t3go: save provider session: %v", err)
+		s.svc.Log.Printf("roam: save provider session: %v", err)
 		return
 	}
 	s.svc.publish(ctx, proto.Event{Type: proto.EventThreadUpdated, ThreadID: thread.ID, Data: thread})
@@ -353,7 +353,7 @@ func (s *runSink) Text(delta string) {
 				Kind: proto.KindText, Status: "running", CreatedAt: time.Now()}
 			ctx, cancel := s.dbCtx()
 			if _, err := s.svc.Store.AppendMessage(ctx, s.text); err != nil {
-				s.svc.Log.Printf("t3go: append text part: %v", err)
+				s.svc.Log.Printf("roam: append text part: %v", err)
 			}
 			cancel()
 			s.svc.publish(context.Background(), proto.Event{Type: proto.EventMessage, ThreadID: s.thread.ID, Data: s.text})
@@ -395,7 +395,7 @@ func (s *runSink) Reasoning(delta string) {
 		s.part = streamPartReasoning
 		ctx, cancel := s.dbCtx()
 		if _, err := s.svc.Store.AppendMessage(ctx, msg); err != nil {
-			s.svc.Log.Printf("t3go: append reasoning: %v", err)
+			s.svc.Log.Printf("roam: append reasoning: %v", err)
 		}
 		cancel()
 		s.svc.publish(context.Background(), proto.Event{Type: proto.EventMessage, ThreadID: s.thread.ID, Data: msg})
@@ -436,7 +436,7 @@ func (s *runSink) ToolStart(toolID, name, detail string) {
 	ctx, cancel := s.dbCtx()
 	defer cancel()
 	if _, err := s.svc.Store.AppendMessage(ctx, msg); err != nil {
-		s.svc.Log.Printf("t3go: append tool: %v", err)
+		s.svc.Log.Printf("roam: append tool: %v", err)
 		return
 	}
 	s.svc.publish(ctx, proto.Event{Type: proto.EventMessage, ThreadID: s.thread.ID, Data: msg})
@@ -492,7 +492,7 @@ func (s *runSink) flushMessage(publish bool) {
 	ctx, cancel := s.dbCtx()
 	defer cancel()
 	if err := s.svc.Store.UpdateMessage(ctx, msg); err != nil {
-		s.svc.Log.Printf("t3go: save message: %v", err)
+		s.svc.Log.Printf("roam: save message: %v", err)
 		return
 	}
 	if publish {
@@ -581,7 +581,7 @@ func (s *runSink) finish(runErr error) {
 		text.Content = ""
 	}
 	if err := s.svc.Store.UpdateMessage(ctx, text); err != nil {
-		s.svc.Log.Printf("t3go: save final message: %v", err)
+		s.svc.Log.Printf("roam: save final message: %v", err)
 	}
 	s.svc.publish(ctx, proto.Event{Type: proto.EventMessage, ThreadID: s.thread.ID, Data: text})
 
@@ -594,7 +594,7 @@ func (s *runSink) finish(runErr error) {
 	}
 
 	if err := s.svc.Store.UpdateRun(ctx, run); err != nil {
-		s.svc.Log.Printf("t3go: save run: %v", err)
+		s.svc.Log.Printf("roam: save run: %v", err)
 	}
 	s.svc.publish(ctx, proto.Event{Type: proto.EventRunFinished, ThreadID: s.thread.ID, Data: run})
 
@@ -610,7 +610,7 @@ func (s *runSink) finish(runErr error) {
 	}
 	thread, err := s.svc.Store.FinishThread(ctx, thread.ID, thread.Status, thread.LastError)
 	if err != nil {
-		s.svc.Log.Printf("t3go: save thread: %v", err)
+		s.svc.Log.Printf("roam: save thread: %v", err)
 		return
 	}
 	s.svc.publish(ctx, proto.Event{Type: proto.EventThreadUpdated, ThreadID: thread.ID, Data: thread})
@@ -690,7 +690,8 @@ func (s *Service) RestoreRun(ctx context.Context, threadID, runID string) (proto
 	if ref == "" {
 		return proto.GitStatus{}, "", fmt.Errorf("no checkpoint for this run")
 	}
-	if !strings.HasPrefix(ref, "refs/t3go/checkpoints/"+threadID+"/") {
+	if !strings.HasPrefix(ref, "refs/roam/checkpoints/"+threadID+"/") &&
+		!strings.HasPrefix(ref, "refs/t3go/checkpoints/"+threadID+"/") {
 		return proto.GitStatus{}, "", fmt.Errorf("that checkpoint belongs to another thread")
 	}
 	dir := s.ThreadDir(ctx, t)

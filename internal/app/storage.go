@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/tk103331/roam/internal/config"
 )
 
-// appStorage is the client's key-value storage. The MyGo client keeps the
-// same keys, and reads and writes the same storage.json file the NSGo
-// client used, so profiles, drafts and preferences carry over.
+// appStorage is the client's key-value storage for profiles, drafts and preferences.
 type appStorage interface {
 	GetItem(string) (string, bool)
 	SetItem(string, string) error
@@ -23,21 +23,20 @@ type appStorage interface {
 // fileStore keeps every entry in one JSON file, written through a single
 // goroutine so bursts of changes cost one or two writes.
 type fileStore struct {
-	mu      sync.Mutex
-	writeMu sync.Mutex
-	path    string
-	entries map[string]string
-	loading bool
-	writes  chan struct{}
-	done    chan struct{}
+	mu       sync.Mutex
+	path     string
+	entries  map[string]string
+	loading  bool
+	writes   chan struct{}
+	done     chan struct{}
+	finished chan struct{}
 }
 
-// storageDirs returns the app's data directory for id, as the NSGo client
-// picked it: per-OS user data directories with a directory named by id.
+// storageDirs returns the platform-specific client data directory for the app ID.
 func storageDirs(goos, id string) (data string) {
 	// A dev script or test can point the client's storage at its own
 	// directory.
-	if dir := strings.TrimSpace(os.Getenv("T3GO_CLIENT_DATA")); dir != "" {
+	if dir := config.Env("CLIENT_DATA"); dir != "" {
 		return dir
 	}
 	home, err := os.UserHomeDir()
@@ -61,10 +60,13 @@ func storageDirs(goos, id string) (data string) {
 	return filepath.Join(data, id)
 }
 
-func openFileStorage(path string) *fileStore {
-	s := &fileStore{path: path, entries: map[string]string{}, writes: make(chan struct{}, 1), done: make(chan struct{})}
-	s.load()
+func openFileStorage(path, source string) *fileStore {
+	s := &fileStore{path: path, entries: map[string]string{}, writes: make(chan struct{}, 1), done: make(chan struct{}), finished: make(chan struct{})}
+	imported := s.load(source) && source != path
 	go s.flusher()
+	if imported {
+		s.schedule()
+	}
 	return s
 }
 
@@ -76,17 +78,17 @@ func memoryStorage(entries map[string]string) *fileStore {
 	return &fileStore{entries: entries, writes: make(chan struct{}, 1), done: make(chan struct{})}
 }
 
-func (s *fileStore) load() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	raw, err := os.ReadFile(s.path)
+func (s *fileStore) load(path string) bool {
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return false
 	}
 	var entries map[string]string
-	if json.Unmarshal(raw, &entries) == nil {
-		s.entries = entries
+	if json.Unmarshal(raw, &entries) != nil || entries == nil {
+		return false
 	}
+	s.entries = entries
+	return true
 }
 
 func (s *fileStore) GetItem(key string) (string, bool) {
@@ -119,6 +121,7 @@ func (s *fileStore) schedule() {
 }
 
 func (s *fileStore) flusher() {
+	defer close(s.finished)
 	for {
 		select {
 		case <-s.writes:
@@ -139,10 +142,6 @@ func (s *fileStore) flusher() {
 }
 
 func (s *fileStore) write() {
-	// Close writes from the main thread while the flusher may be writing
-	// already; the lock keeps one tmp file per moment.
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
 	s.mu.Lock()
 	data, err := json.Marshal(s.entries)
 	dir := filepath.Dir(s.path)
@@ -175,11 +174,14 @@ func (s *fileStore) write() {
 	}
 }
 
-// Close stops the writer, writing what is left. The flusher may drain
-// one last change after it; the write lock keeps the two apart.
+// Close waits until the storage writer has flushed its last update.
 func (s *fileStore) Close() {
-	s.write()
+	if s.finished == nil {
+		return
+	}
+	s.schedule()
 	close(s.done)
+	<-s.finished
 }
 
 // environmentStorage isolates execution-specific UI data. A migrated first

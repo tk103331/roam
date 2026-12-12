@@ -4,11 +4,11 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tk/t3go/internal/client"
+	"github.com/tk103331/roam/internal/client"
 )
 
 // parseLoginFragment reads a page fragment like "#token=..." or
-// "#t3go://pair?url=...&token=...", so a pasted or bookmarked link logs
+// "#roam://pair?url=...&token=...", so a pasted or bookmarked link logs
 // in without typing anything.
 func parseLoginFragment(fragment string) (baseURL, token string) {
 	raw := strings.TrimPrefix(fragment, "#")
@@ -25,7 +25,7 @@ func parseLoginFragment(fragment string) (baseURL, token string) {
 			return u, t
 		}
 	}
-	// Key=value pairs, upstream t3's "#token=..." form.
+	// Key=value pairs, such as "#token=...".
 	values, err := url.ParseQuery(raw)
 	if err != nil {
 		return "", ""

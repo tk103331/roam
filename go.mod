@@ -1,4 +1,4 @@
-module github.com/tk/t3go
+module github.com/tk103331/roam
 
 go 1.27.3
 

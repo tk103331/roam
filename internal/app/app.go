@@ -1,4 +1,4 @@
-// Package app is the T3Go client, a MyGo native UI application. The same
+// Package app is the Roam client, a MyGo native UI application. The same
 // views run on the desktop, in a browser and on phones; the data layer
 // they draw is one environment session per connection, every field of
 // which lives on the main thread.
@@ -10,13 +10,12 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/app/icons/lucide"
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/app/icons/lucide"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
-// appID names the client's data directory, the one the NSGo client used,
-// so its saved environments, drafts and preferences carry over.
-const appID = "dev.nsgo.t3go"
+// appID identifies Roam packages and fresh client installations.
+const appID = "dev.roam.app"
 
 // clientApp is the running client: its storage and its environment
 // manager, the root of the window's view. Tests build one of their own
@@ -35,7 +34,7 @@ func Main() {
 	initClientLanguage(a.store)
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:                "T3Go",
+			Title:                "Roam",
 			Width:                1280,
 			Height:               820,
 			MinWidth:             480,
@@ -132,10 +131,6 @@ func (m *Manager) view(c *ui.Context) {
 		return
 	}
 	if !a.connected {
-		if a.profile.ID == "" && m.pending != nil {
-			windowScreen(c, func() { connectScreen(c, m.pending, m) })
-			return
-		}
 		if a.profile.ID == "" {
 			windowScreen(c, func() { connectScreen(c, a, m) })
 			return
@@ -160,7 +155,7 @@ func anySessionReady(m *Manager) bool {
 // connectingScreen is what shows while every saved environment tries to
 // answer.
 func connectingScreen(c *ui.Context, m *Manager) {
-	ui.Column(c).Fill().Center().Background(c.Theme().Background).Children(func() {
+	ui.Column(c).Fill().Center().Gap(12).Background(c.Theme().Background).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Spinner(c).Label(i18n.T("Connecting environments"))
 			text(c, i18n.T("Connecting environments"), 13, c.Theme().TextMuted)
@@ -168,7 +163,9 @@ func connectingScreen(c *ui.Context, m *Manager) {
 		if m.localErr != "" {
 			errorNote(c, m.localErr)
 		}
+		ui.Button(c, i18n.T("Saved environments")).OnClick(func() { m.showEnvironments = true })
 	})
+	m.dialogs(c)
 }
 
 // workspace is the connected layout: the sidebar and the conversation,
@@ -263,9 +260,12 @@ func conversation(c *ui.Context, a *Session) {
 func narrowLayout(c *ui.Context, a *Session) {
 	ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
 		windowTitleBar(c)
+		if a.profile.ID != "" && (a.transportBlocked || a.offline || !a.connected || a.connectionRecovered) {
+			a.banner(c)
+		}
 		ui.Box(c).Grow(1).FillWidth().Clip().Children(func() { a.narrowView(c) })
 	})
-	overlays(c, a, nil)
+	overlays(c, a, a.manager)
 }
 
 // overlays draws the dialogs and toasts above the workspace: the active
@@ -294,7 +294,22 @@ func (s *Session) banner(c *ui.Context) {
 				}
 			})
 	}
-	if s.connErr != "" && !s.transportBlocked {
+	if s.transportBlocked {
+		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Padding(6, 12).
+			Background(c.Theme().Surface).Children(func() {
+			text(c, s.connectionLabel(), 12, c.Theme().Danger)
+			s.authorizationAction(c)
+		})
+	} else if s.profile.ID != "" && (s.offline || !s.connected || s.connecting) {
+		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Padding(6, 12).
+			Background(c.Theme().Surface).Children(func() {
+			text(c, s.connectionLabel(), 12, c.Theme().TextMuted)
+			if s.connErr != "" {
+				ui.Text(c, s.connErr).FontSize(12).TextColor(c.Theme().Danger).MaxLines(3)
+			}
+			s.reconnectButton(c)
+		})
+	} else if s.connErr != "" {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(6, 12).
 			Background(c.Theme().Surface).BorderWidth(0, 0, 1, 0).BorderColor(c.Theme().Border).
 			Children(func() {

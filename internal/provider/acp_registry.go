@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 const acpRegistryURL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"

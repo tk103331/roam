@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // handleWorkingDiff returns the checkout's changes against HEAD.

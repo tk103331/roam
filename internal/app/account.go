@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 const relayAccountStorageKey = "relayAccount:v1"
@@ -184,18 +184,14 @@ func (m *Manager) mergeAccountEnvironments(server, token string,
 		}
 		current := profiles[index]
 		updated := current
-		keepDirectAccess := current.AccountServer == "" &&
-			strings.TrimSpace(current.Token) != "" && hasDirectEnvironmentRoute(current)
-		if !keepDirectAccess {
+		paired := current.AccountServer == "" && strings.TrimSpace(current.Token) != ""
+		if !paired {
 			updated.Token = token
 			updated.AccountServer = server
 			updated.Preference = "relay-only"
-			updated.Routes = mergeAccountRoute(current.Routes, discovered.Routes[0].URL)
-		} else {
-			// A paired LAN route keeps its environment token and route
-			// preference. Account discovery only adds the Relay fallback.
-			updated.Routes = mergeAccountRoute(current.Routes, discovered.Routes[0].URL)
 		}
+		// A manually paired environment keeps its token and route preference.
+		updated.Routes = mergeAccountRoute(current.Routes, discovered.Routes[0].URL)
 		if updated.Name == "" {
 			updated.Name = environment.Name
 		}
@@ -203,8 +199,9 @@ func (m *Manager) mergeAccountEnvironments(server, token string,
 			updated.PublicKey = environment.PublicKey
 		}
 		m.update(updated)
-		if session := m.sessions[updated.ID]; session != nil {
-			session.connectProfile(updated)
+		if session := m.sessions[updated.ID]; session != nil && !session.connecting &&
+			(!session.settingsConnectionReady() || current.Token != updated.Token || current.AccountServer != updated.AccountServer) {
+			session.connectProfile(m.find(updated.ID))
 		}
 	}
 
@@ -219,15 +216,6 @@ func (m *Manager) mergeAccountEnvironments(server, token string,
 	for _, id := range stale {
 		m.forget(id)
 	}
-}
-
-func hasDirectEnvironmentRoute(profile client.EnvironmentProfile) bool {
-	for _, route := range profile.Routes {
-		if route.Kind != "relay" {
-			return true
-		}
-	}
-	return false
 }
 
 func mergeAccountRoute(routes []client.Route, relayURL string) []client.Route {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/upstream"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/upstream"
 )
 
 // upstreamReviewCommit sends the branch commit list the review panel shows.

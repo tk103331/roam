@@ -5,9 +5,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tk/t3go/internal/id"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/id"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/store"
 )
 
 // approvalManager holds the approvals whose providers wait for a person.

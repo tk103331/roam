@@ -8,9 +8,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/app/icons/lucide"
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/app/icons/lucide"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // mobileThread is one row of the phone's inbox, carrying the session it
@@ -160,7 +160,7 @@ func (s *Session) mobileHomeHeader(c *ui.Context) {
 				}
 				if m.Item(i18n.T("Manage environments")).Chosen() {
 					s.openSettings()
-					s.setSettingsSection("environments")
+					s.openMobileSettingsSection("environments")
 				}
 			})
 		}

@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 func TestClaudeArgsForApprovals(t *testing.T) {
 	supervised := Turn{ThreadID: "thr_1", RunID: "run_1", Permission: proto.PermissionSupervised}
 
 	args := strings.Join(claudeArgs(supervised, "/tmp/mcp.json"), " ")
-	if !strings.Contains(args, "--permission-prompts host") || !strings.Contains(args, "--permission-prompt-tool mcp__t3go__approve") {
+	if !strings.Contains(args, "--permission-prompts host") || !strings.Contains(args, "--permission-prompt-tool mcp__roam__approve") {
 		t.Fatalf("supervised args = %q", args)
 	}
 	if !strings.Contains(args, "--mcp-config /tmp/mcp.json") {
@@ -55,7 +55,7 @@ func TestWriteApprovalConfig(t *testing.T) {
 	if err := json.Unmarshal(raw, &config); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	server, ok := config.Servers["t3go"]
+	server, ok := config.Servers["roam"]
 	if !ok || server.Command == "" {
 		t.Fatalf("config = %s", raw)
 	}

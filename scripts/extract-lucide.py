@@ -2,9 +2,7 @@
 """Extract the icon bodies of internal/app/icons/lucide/lucide.go into
 internal/app/icons/lucide/icons.json.
 
-The Lucide icons (ISC, https://lucide.dev) came with the NSGo package
-(Apache-2.0). They are kept in this repository as icons.json, so the
-client does not depend on that package to draw them.
+The repository includes the Lucide icon data (ISC, https://lucide.dev).
 """
 import json
 import os

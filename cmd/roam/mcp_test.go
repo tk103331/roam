@@ -75,7 +75,7 @@ func TestMCPApproval(t *testing.T) {
 	init := read()
 	result, _ := init.Result.(map[string]any)
 	if init.Error != nil || result["protocolVersion"] != "2025-06-18" ||
-		result["serverInfo"].(map[string]any)["name"] != "t3go" {
+		result["serverInfo"].(map[string]any)["name"] != "roam" {
 		t.Fatalf("initialize = %#v", init)
 	}
 

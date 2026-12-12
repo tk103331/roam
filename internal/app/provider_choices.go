@@ -1,6 +1,6 @@
 package app
 
-import "github.com/tk/t3go/internal/proto"
+import "github.com/tk103331/roam/internal/proto"
 
 func providerUsable(p proto.Provider) bool {
 	return p.Installed && (p.Enabled || p.Source == "")

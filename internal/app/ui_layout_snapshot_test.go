@@ -10,17 +10,17 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/i18n"
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // Opt-in images make layout changes inspectable without writing build
 // artifacts into the repository during a normal test run.
 func TestUILayoutSnapshots(t *testing.T) {
-	out := os.Getenv("T3GO_UI_SNAPSHOT_DIR")
+	out := os.Getenv("ROAM_UI_SNAPSHOT_DIR")
 	if out == "" {
-		t.Skip("set T3GO_UI_SNAPSHOT_DIR to save rendered layouts")
+		t.Skip("set ROAM_UI_SNAPSHOT_DIR to save rendered layouts")
 	}
 	srv, ts, cfg := startEnv(t)
 	srv.Service.Providers.Register(sideRunner{})

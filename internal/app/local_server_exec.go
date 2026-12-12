@@ -14,18 +14,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tk103331/roam/internal/config"
 )
 
 // localServerPort is the first port the local environment server tries.
 const localServerPort = 4870
 
-// bundledServerPath is the environment server inside the installed
-// package: T3Go.app/Contents/Resources/t3go-server on macOS, and
-// t3go-server beside the client binary elsewhere. The older name, t3go,
-// is still looked for, so a package built before the client was renamed
-// keeps working. T3GO_SERVER_BIN overrides both.
+// bundledServerPath finds the packaged environment server in the app's
+// Resources directory on macOS or beside the client binary elsewhere.
+// ROAM_SERVER_BIN overrides the packaged server.
 func bundledServerPath() string {
-	if path := strings.TrimSpace(os.Getenv("T3GO_SERVER_BIN")); path != "" {
+	if path := config.Env("SERVER_BIN"); path != "" {
 		if st, err := os.Stat(path); err == nil && !st.IsDir() {
 			return path
 		}
@@ -55,24 +55,15 @@ func bundledServerPath() string {
 // carry, newest first.
 func bundledServerNames() []string {
 	if runtime.GOOS == "windows" {
-		return []string{"t3go-server.exe", "t3go.exe"}
+		return []string{"roam-server.exe", "t3go-server.exe", "t3go.exe"}
 	}
-	return []string{"t3go-server", "t3go"}
+	return []string{"roam-server", "t3go-server", "t3go"}
 }
 
 // localServerHome is where the local environment server keeps its data:
 // the same directory a separately installed server uses, so both see one
 // workspace.
-func localServerHome() string {
-	if dir := strings.TrimSpace(os.Getenv("T3GO_HOME")); dir != "" {
-		return dir
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ".t3go"
-	}
-	return filepath.Join(home, ".t3go")
-}
+func localServerHome() string { return config.HomeDir() }
 
 // readLocalToken reads the token the local environment server keeps.
 func readLocalToken(home string) string {

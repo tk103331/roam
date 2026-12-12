@@ -10,14 +10,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tk/t3go/internal/client"
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/relay"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/client"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/relay"
+	"github.com/tk103331/roam/internal/store"
 )
 
 func TestRelayCLIRegistrationPairingAndRevocation(t *testing.T) {
-	t.Setenv("T3GO_TOKEN", "")
+	t.Setenv("ROAM_TOKEN", "")
 	const admin = "relay-cli-administrator-token"
 	hub, err := relay.New(t.TempDir(), admin)
 	if err != nil {

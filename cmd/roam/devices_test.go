@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tk/t3go/internal/access"
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/store"
+	"github.com/tk103331/roam/internal/access"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/store"
 )
 
 // captureStdout runs fn and returns its exit code and what it printed.
@@ -37,7 +37,7 @@ func captureStdout(t *testing.T, fn func() int) (int, string) {
 // story: a device gets its own token, shows up in the list, and can be
 // taken away again.
 func TestDevicesCLIMintsListsAndRevokesGrant(t *testing.T) {
-	t.Setenv("T3GO_TOKEN", "")
+	t.Setenv("ROAM_TOKEN", "")
 	home := t.TempDir()
 	code, out := captureStdout(t, func() int {
 		return cmdPair([]string{"--home", home, "--listen", "127.0.0.1:4870", "--device", "Pixel 8", "--json"})

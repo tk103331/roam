@@ -9,7 +9,7 @@ import (
 
 	qrcode "github.com/skip2/go-qrcode"
 
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // TestUIDirsBreadcrumbAndNewFolder walks the folder picker: the path it
@@ -53,7 +53,7 @@ func TestUIDirsBreadcrumbAndNewFolder(t *testing.T) {
 	if err := tester.tt.Click(i18n.T("Folder name")); err != nil {
 		t.Fatalf("focus the folder name: %v", err)
 	}
-	tester.tt.Type("t3go-picker-folder")
+	tester.tt.Type("roam-picker-folder")
 	tester.pump()
 	if err := tester.tt.Click(i18n.T("Create folder")); err != nil {
 		t.Fatalf("create the folder: %v", err)
@@ -63,7 +63,7 @@ func TestUIDirsBreadcrumbAndNewFolder(t *testing.T) {
 		tester.tt.Frame()
 		return session.dirsErr == "" && len(session.dirs.Entries) > 0
 	}, "the new folder to appear")
-	if _, err := os.Stat(filepath.Join(root, "t3go-picker-folder")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "roam-picker-folder")); err != nil {
 		t.Fatalf("the folder was not created: %v", err)
 	}
 }
@@ -71,7 +71,7 @@ func TestUIDirsBreadcrumbAndNewFolder(t *testing.T) {
 // TestPairingLinkFromQRImage reads a pairing code out of a picture, the
 // way the client reads the picture a phone photographed.
 func TestPairingLinkFromQRImage(t *testing.T) {
-	link := "t3go://pair?url=http://127.0.0.1:4870&token=secret-token"
+	link := "roam://pair?url=http://127.0.0.1:4870&token=secret-token"
 	picture, err := qrcode.Encode(link, qrcode.Medium, 320)
 	if err != nil {
 		t.Fatal(err)

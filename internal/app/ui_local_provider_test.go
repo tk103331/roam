@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // Exercise the built-in Codex adapter, process discovery, login probe and

@@ -1,4 +1,4 @@
-// Package provider runs the agent CLIs T3Go supports.
+// Package provider runs the agent CLIs Roam supports.
 package provider
 
 import (
@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // Turn is one request sent to a provider.

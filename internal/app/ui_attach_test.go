@@ -10,9 +10,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // TestUIComposerAttachment drops a file on the composer, removes the
@@ -184,11 +184,11 @@ func TestUIRestoreRun(t *testing.T) {
 }
 
 // TestUIConnectWithPairLink connects from a pasted pairing link: the
-// token field takes the whole t3go:// link and the connect action keeps
+// token field takes the whole roam:// link and the connect action keeps
 // the environment.
 func TestUIConnectWithPairLink(t *testing.T) {
 	_, ts, cfg := startEnv(t)
-	link := "t3go://pair?url=" + ts.URL + "&token=" + cfg.Token
+	link := "roam://pair?url=" + ts.URL + "&token=" + cfg.Token
 
 	entries := map[string]string{"token": link}
 	post := &testPost{}
@@ -201,7 +201,7 @@ func TestUIConnectWithPairLink(t *testing.T) {
 	tester.wait(t, 5*time.Second, func() bool {
 		tester.post.drain()
 		tester.tt.Frame()
-		return session != nil && strings.Contains(session.token, "t3go://pair")
+		return session != nil && strings.Contains(session.token, "roam://pair")
 	}, "the connect screen to load the link")
 	tester.pump()
 	if !tester.tt.HasText("Connect") {

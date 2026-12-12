@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/relay"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/relay"
 )
 
 func TestRelayAccessConfigurationRegistersAndStoresCredentials(t *testing.T) {

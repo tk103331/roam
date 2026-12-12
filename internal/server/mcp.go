@@ -19,8 +19,8 @@ import (
 
 	toml "github.com/pelletier/go-toml/v2"
 
-	"github.com/tk/t3go/internal/proc"
-	"github.com/tk/t3go/internal/proto"
+	"github.com/tk103331/roam/internal/proc"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 type mcpServer struct {
@@ -218,7 +218,7 @@ func queryMCPStdio(root string, server mcpServer) ([]mcpPrompt, error) {
 	}
 	if err := send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
 		"protocolVersion": "2024-11-05", "capabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "t3go", "version": "0.1"},
+		"clientInfo": map[string]any{"name": "roam", "version": "0.1"},
 	}}); err != nil {
 		return nil, err
 	}
@@ -322,7 +322,7 @@ func queryMCPHTTP(server mcpServer) ([]mcpPrompt, error) {
 	}
 	if _, err := post(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
 		"protocolVersion": "2024-11-05", "capabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "t3go", "version": "0.1"},
+		"clientInfo": map[string]any{"name": "roam", "version": "0.1"},
 	}}); err != nil {
 		return nil, err
 	}
@@ -451,7 +451,7 @@ func queryMCPSSE(server mcpServer) ([]mcpPrompt, error) {
 	}
 	if err := post(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
 		"protocolVersion": "2024-11-05", "capabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "t3go", "version": "0.1"},
+		"clientInfo": map[string]any{"name": "roam", "version": "0.1"},
 	}}); err != nil {
 		return nil, err
 	}

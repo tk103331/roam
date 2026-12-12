@@ -1,7 +1,7 @@
 package app
 
 import (
-	"github.com/tk/t3go/internal/i18n"
+	"github.com/tk103331/roam/internal/i18n"
 )
 
 // clientLanguage is the language the interface is drawn in, kept on this

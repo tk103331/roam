@@ -1,12 +1,13 @@
 {
-  "name": "T3Go",
-  "identifier": "dev.nsgo.t3go",
-  "version": "0.3.2",
-  "main": "./cmd/t3go-app",
-  "icon": "cmd/t3go-app/assets/Icon.png",
+  "name": "Roam",
+  "slug": "roam",
+  "identifier": "dev.roam.app",
+  "version": "0.1.0",
+  "main": "./cmd/roam-app",
+  "icon": "cmd/roam-app/assets/Icon.png",
   "ios": {
     "infoPlist": {
-      "NSCameraUsageDescription": "Scan a T3Go pairing QR code to add an environment."
+      "NSCameraUsageDescription": "Scan a Roam pairing QR code to add an environment."
     }
   },
   "android": {
@@ -18,7 +19,7 @@
     "formats": []
   },
   "updates": {
-    "github": "tk103331/t3go",
+    "github": "tk103331/roam",
     "tagPrefix": "v",
     "publicKey": "T7C4AmS93Q5I63gjQGGSITtXjH38FK+I4a/SLIvwaRA=",
     "changelog": "CHANGELOG.md",

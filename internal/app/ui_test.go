@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tk/t3go/internal/provider"
+	"github.com/tk103331/roam/internal/provider"
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/orchestrator"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/server"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/orchestrator"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/server"
 )
 
 // testPost is the test's main-thread queue. The client's goroutines reach

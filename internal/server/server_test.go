@@ -20,11 +20,11 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/tk/t3go/internal/config"
-	"github.com/tk/t3go/internal/git"
-	"github.com/tk/t3go/internal/hostinfo"
-	"github.com/tk/t3go/internal/proto"
-	"github.com/tk/t3go/internal/provider"
+	"github.com/tk103331/roam/internal/config"
+	"github.com/tk103331/roam/internal/git"
+	"github.com/tk103331/roam/internal/hostinfo"
+	"github.com/tk103331/roam/internal/proto"
+	"github.com/tk103331/roam/internal/provider"
 )
 
 type testEnv struct {
@@ -441,13 +441,13 @@ func TestWebClientServed(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(webDir, "assets"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<html>t3go home</html>"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<html>roam home</html>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(webDir, "app", "index.html"), []byte("<html>t3go web</html>"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(webDir, "app", "index.html"), []byte("<html>roam web</html>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(webDir, "app", "app.js"), []byte("console.log('t3go')"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(webDir, "app", "app.js"), []byte("console.log('roam')"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	wasm := bytes.Repeat([]byte("wasm payload "), 256)
@@ -483,7 +483,7 @@ func TestWebClientServed(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "t3go home") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "roam home") {
 		t.Fatalf("get / = %d %q", resp.StatusCode, raw)
 	}
 	resp, err = http.Get(ts.URL + "/app/")
@@ -492,7 +492,7 @@ func TestWebClientServed(t *testing.T) {
 	}
 	raw, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "t3go web") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "roam web") {
 		t.Fatalf("get /app/ = %d %q", resp.StatusCode, raw)
 	}
 	resp, err = http.Get(ts.URL + "/app")
@@ -501,7 +501,7 @@ func TestWebClientServed(t *testing.T) {
 	}
 	raw, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "t3go web") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "roam web") {
 		t.Fatalf("get /app after redirect = %d %q", resp.StatusCode, raw)
 	}
 	if code := status(t, http.MethodGet, ts.URL+"/app/app.js"); code != http.StatusOK {
@@ -624,7 +624,7 @@ func TestApprovalEndpoints(t *testing.T) {
 	}
 }
 
-// TestUpstreamDiscoveryAndProbe checks the T3 Code compatibility surface:
+// TestUpstreamDiscoveryAndProbe checks the compatibility surface:
 // the discovery descriptor and the JSON RPC frames for a probe, the config
 // snapshot and the shell stream.
 func TestUpstreamDiscoveryAndProbe(t *testing.T) {
@@ -846,7 +846,7 @@ func TestUpstreamThreadAndDispatch(t *testing.T) {
 }
 
 // TestUpstreamBearerAuth walks the pairing token exchange, session and
-// one-time socket ticket a T3 Code client uses.
+// one-time socket ticket an upstream client uses.
 func TestUpstreamBearerAuth(t *testing.T) {
 	e := newTestEnv(t)
 
@@ -1020,8 +1020,8 @@ func upstreamGitRepo(t *testing.T) string {
 		}
 	}
 	run("init", "-b", "main")
-	run("config", "user.email", "t3go@example.com")
-	run("config", "user.name", "T3Go")
+	run("config", "user.email", "roam@example.com")
+	run("config", "user.name", "Roam")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("demo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1030,7 +1030,7 @@ func upstreamGitRepo(t *testing.T) string {
 	return dir
 }
 
-// TestUpstreamLaunchWorktree starts a thread in the worktree strategy a T3
+// TestUpstreamLaunchWorktree starts a thread in the worktree strategy an upstream
 // Code client asks for.
 func TestUpstreamLaunchWorktree(t *testing.T) {
 	e := newTestEnv(t)
@@ -1058,7 +1058,7 @@ func TestUpstreamLaunchWorktree(t *testing.T) {
 			"commandId": "cmd_worktree", "threadId": "thr_worktree", "projectId": project.ID,
 			"title": "Worktree thread", "runtimeMode": "full-access", "interactionMode": "default",
 			"modelSelection":    map[string]any{"instanceId": "upstream-fake", "model": "upstream-fake-1"},
-			"workspaceStrategy": map[string]any{"type": "worktree", "branch": "t3go/upstream"},
+			"workspaceStrategy": map[string]any{"type": "worktree", "branch": "roam/upstream"},
 		}}); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -1073,7 +1073,7 @@ func TestUpstreamLaunchWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("thread: %v", err)
 	}
-	if thread.WorktreePath == "" || thread.Branch != "t3go/upstream" {
+	if thread.WorktreePath == "" || thread.Branch != "roam/upstream" {
 		t.Fatalf("thread = %#v", thread)
 	}
 	if _, err := os.Stat(thread.WorktreePath); err != nil {
@@ -1716,7 +1716,7 @@ func TestUpstreamGitPullRequest(t *testing.T) {
 		}
 	}
 	branch := finished["branch"].(map[string]any)
-	if branch["status"] != "created" || !strings.HasPrefix(branch["name"].(string), "t3go/add-feature") {
+	if branch["status"] != "created" || !strings.HasPrefix(branch["name"].(string), "roam/add-feature") {
 		t.Fatalf("branch = %#v", branch)
 	}
 	if finished["commit"].(map[string]any)["status"] != "created" {
@@ -1856,11 +1856,11 @@ func TestUpstreamVcsRefsAndWorktrees(t *testing.T) {
 	}
 
 	value = upstreamCall(t, ctx, conn, 2, "vcs.createWorktree", map[string]any{
-		"cwd": repo, "refName": "main", "newRefName": "t3go/review", "path": nil,
+		"cwd": repo, "refName": "main", "newRefName": "roam/review", "path": nil,
 	})
 	worktree := value.(map[string]any)["worktree"].(map[string]any)
 	path := worktree["path"].(string)
-	if worktree["refName"] != "t3go/review" {
+	if worktree["refName"] != "roam/review" {
 		t.Fatalf("worktree = %#v", worktree)
 	}
 	if _, err := os.Stat(filepath.Join(path, "README.md")); err != nil {
@@ -2264,12 +2264,12 @@ func TestTerminalSession(t *testing.T) {
 	}
 	defer conn.CloseNow()
 	_ = wsjson.Write(ctx, conn, map[string]any{"type": "resize", "cols": 100, "rows": 30})
-	if err := wsjson.Write(ctx, conn, map[string]any{"type": "input", "data": "echo T3GO_TERM_OK\n"}); err != nil {
+	if err := wsjson.Write(ctx, conn, map[string]any{"type": "input", "data": "echo ROAM_TERM_OK\n"}); err != nil {
 		t.Fatalf("input: %v", err)
 	}
 	var output strings.Builder
 	deadline := time.Now().Add(15 * time.Second)
-	for !strings.Contains(output.String(), "T3GO_TERM_OK") && time.Now().Before(deadline) {
+	for !strings.Contains(output.String(), "ROAM_TERM_OK") && time.Now().Before(deadline) {
 		var frame struct {
 			Type string `json:"type"`
 			Data string `json:"data"`
@@ -2281,7 +2281,7 @@ func TestTerminalSession(t *testing.T) {
 			output.WriteString(frame.Data)
 		}
 	}
-	if !strings.Contains(output.String(), "T3GO_TERM_OK") {
+	if !strings.Contains(output.String(), "ROAM_TERM_OK") {
 		t.Fatalf("shell output = %q", output.String())
 	}
 	if code := e.request(t, http.MethodDelete, "/api/v1/terminals/"+session.ID, nil, e.token, nil); code != http.StatusOK {
