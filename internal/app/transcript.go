@@ -129,6 +129,7 @@ func (s *Session) threadPane(c *ui.Context) {
 	ui.Column(c).Fill().Children(func() {
 		ui.Box(c).Grow(1).FillWidth().ClipY().Children(func() {
 			s.transcript(c)
+			s.transcriptJumpButton(c)
 		})
 		ui.Column(c).Padding(8, padding, 16, padding).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).WidthPercent(100).MaxWidth(760).Gap(6).Children(func() {
@@ -182,14 +183,34 @@ func (s *Session) transcript(c *ui.Context) {
 	}
 	ui.List(c, &s.transcriptList, len(groups), func(i int) {
 		s.turn(c, groups[i])
-	}).Grow(1).FillWidth().Gap(14).Padding(16, 20).Justify(ui.End).
-		Children(func() {
-			if !s.transcriptList.AtEnd() && len(groups) > 0 {
-				if ui.Button(c, i18n.T("Jump to latest")).Clicked() {
-					s.transcriptList.ScrollToEnd()
-				}
-			}
-		})
+	}).Grow(1).FillWidth().Gap(14).Padding(16, 20).Justify(ui.End)
+}
+
+// transcriptJumpButton floats over the message stream's bottom corner
+// when the reader has scrolled up, so one tap returns to the latest turn
+// and resumes following new output.
+func (s *Session) transcriptJumpButton(c *ui.Context) {
+	if len(s.messages) == 0 || s.transcriptList.AtEnd() {
+		return
+	}
+	t := c.Theme()
+	size := float32(36)
+	inset := float32(14)
+	if touch(c) {
+		size = 44
+	}
+	if compact(c) {
+		inset = 16
+	}
+	b := ui.ButtonBase(c).Label(i18n.T("Jump to latest")).Tooltip(i18n.T("Jump to latest")).
+		Size(size, size).Radius(size/2).Padding(0).AlignItems(ui.Center).Justify(ui.Center).
+		Background(t.Accent).Shadow(0, 4, 14, 0, t.Text.Alpha(0.22)).
+		Absolute().Right(inset).Bottom(inset).Children(func() {
+		ui.Icon(c, lucide.ChevronDown()).FontSize(21).TextColor(t.AccentText)
+	})
+	if b.Clicked() {
+		s.transcriptList.ScrollToEnd()
+	}
 }
 
 // turn draws one run's messages.
@@ -263,9 +284,13 @@ func turnSummary(thoughts, tools, steps int) string {
 // turnFoldRow is the divider-centered summary of a finished turn.
 func turnFoldRow(c *ui.Context, summary, key string, open bool, toggle func()) {
 	t := c.Theme()
-	ui.Row(c).AlignItems(ui.Center).Height(26).Gap(10).Children(func() {
+	height := float32(26)
+	if touch(c) {
+		height = controlMinHeight(c)
+	}
+	ui.Row(c).AlignItems(ui.Center).Height(height).Gap(10).Children(func() {
 		ui.Box(c).Grow(1).Height(1).Background(t.Border)
-		ui.Button(c, "").Label("").Label(summary).Children(func() {
+		ui.Button(c, "").Label("").Label(summary).MinHeight(controlMinHeight(c)).Children(func() {
 			ui.Text(c, summary).FontSize(12).FontWeight(500).TextColor(t.TextMuted)
 			icon := lucide.ChevronDown()
 			if !open {

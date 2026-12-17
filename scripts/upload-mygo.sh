@@ -18,7 +18,7 @@ if [ ! -d "$release" ]; then
 fi
 
 echo "uploading to $host:$remote"
-scp "$release"/Roam-mygo-* "$host:$remote/"
-scp "$release"/SHA256SUMS "$host:$remote/SHA256SUMS-mygo"
-ssh "$host" "ls -la '$remote' | grep -i mygo"
+scp "$release"/Roam-* "$host:$remote/"
+scp "$release"/SHA256SUMS "$host:$remote/SHA256SUMS"
+ssh "$host" "ls -la '$remote' | grep -i roam"
 echo "uploaded"

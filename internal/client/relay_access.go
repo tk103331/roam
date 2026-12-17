@@ -22,17 +22,3 @@ func (c *Client) ConfigureRelay(ctx context.Context, in proto.RelayAccessConfig)
 	err := c.do(ctx, http.MethodPost, "/api/v1/access/relay", in, &out)
 	return out, err
 }
-
-// RegisterRelayUser creates a Relay account and returns its bearer token.
-func (c *Client) RegisterRelayUser(ctx context.Context, in proto.RelayAccountRequest) (proto.RelayUserSession, error) {
-	var out proto.RelayUserSession
-	err := c.do(ctx, http.MethodPost, "/api/v1/access/relay/register", in, &out)
-	return out, err
-}
-
-// LoginRelayUser signs in to an existing Relay account and returns a fresh token.
-func (c *Client) LoginRelayUser(ctx context.Context, in proto.RelayAccountRequest) (proto.RelayUserSession, error) {
-	var out proto.RelayUserSession
-	err := c.do(ctx, http.MethodPost, "/api/v1/access/relay/login", in, &out)
-	return out, err
-}

@@ -86,7 +86,7 @@ roam://pair?url=http://127.0.0.1:4870&token=...
 ## 升级到 Roam
 
 首次升级请手动安装 Roam。现有配对链接继续可用。新路径尚不存在时，Roam 会沿用已有的服务端目录和数据库。
-桌面端可沿用仍能访问的客户端数据。手机端请使用配对链接重新添加环境。
+客户端不再导入旧 T3Go 客户端保存的环境、草稿和设置；升级后请用配对链接或 Relay 账号重新添加环境。
 
 使用 Relay 账号访问时，先升级环境服务端，再升级 Relay 中继，以便环境能识别新的 `X-Roam-Relay-*` 请求头。
 
@@ -112,7 +112,7 @@ roam://pair?url=http://127.0.0.1:4870&token=...
 
 | 命令 | 说明 |
 | --- | --- |
-| `roam serve [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--quiet]` | 启动环境；`--web` 同时提供网页版 |
+| `roam serve [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--relay] [--relay-only] [--connect-relay] [--no-agent] [--quiet]` | 启动环境；`--web` 同时提供网页版；`--relay-only` 只提供 Relay、账号与站点 |
 | `roam pair [--home DIR] [--listen HOST:PORT] [--json]` | 打印配对链接 |
 | `roam doctor [--home DIR]` | 检查数据库、token、provider CLI 与 Git |
 | `roam version` | 版本与平台信息 |
@@ -218,12 +218,12 @@ UI 测试使用 MyGo 的 `ui.NewTester`。一条命令启动完整本地栈：
 1. 同步版本号，确保应用、包名、下载页与更新说明一致：
    - `mygo.json`（`version`）
    - `internal/app/settingsview.go`（`appVersion`）
-   - `web/index.html`（MyGo 产物链接与 tag）
+   - `web/index.html`（安装包链接与 tag）
    - `CHANGELOG.md`（`## X.Y.Z` 段落，也是应用内显示的更新说明）
 2. 提交，打标签 `vX.Y.Z`，推送标签。
 3. [发布工作流](.github/workflows/release-mygo.yml) 在标签上运行：测试、
    校验标签与 `mygo.json` 一致、用 `scripts/release-mygo.sh` 构建 Android、macOS 和 Windows 安装包，
-   并创建 GitHub Release，附带 `Roam-mygo-X.Y.Z-*` 产物与 `SHA256SUMS`。
+   并创建 GitHub Release，附带 `Roam-X.Y.Z-*` 产物与 `SHA256SUMS`。
 
 桌面端通过 MyGo 的签名更新自更新：工作流用 `MYGO_UPDATER_PRIVATE_KEY`
 （Ed25519 私钥，存在仓库 Secret 中）签名各平台的更新包，并随 Release 上传

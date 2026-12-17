@@ -204,9 +204,6 @@ func (s *Store) ensureColumn(ctx context.Context, table, column, decl string) er
 	return nil
 }
 
-// Ping checks the database.
-func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
-
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 func parseTime(s string) time.Time {
@@ -602,17 +599,6 @@ func (s *Store) Runs(ctx context.Context, threadID string) ([]proto.Run, error) 
 	return scanRuns(rows)
 }
 
-// RunsSince lists every environment's runs started at or after since.
-func (s *Store) RunsSince(ctx context.Context, since time.Time) ([]proto.Run, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,thread_id,status,provider,model,permission,prompt,started_at,ended_at,error,checkpoint,usage
-		FROM runs WHERE started_at>=? ORDER BY started_at, id`, since.UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return scanRuns(rows)
-}
-
 func scanRuns(rows *sql.Rows) ([]proto.Run, error) {
 	var out []proto.Run
 	for rows.Next() {
@@ -832,13 +818,6 @@ func (s *Store) LastEventSeq(ctx context.Context) (int64, error) {
 	var seq int64
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM events`).Scan(&seq)
 	return seq, err
-}
-
-// CleanEmpty removes threads with no messages.
-func (s *Store) CleanEmpty(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM threads WHERE id NOT IN (SELECT DISTINCT thread_id FROM messages) AND updated_at < ?`,
-		time.Now().Add(-24*time.Hour).UTC().Format(time.RFC3339Nano))
-	return err
 }
 
 // NormalizePath cleans a path for storage.

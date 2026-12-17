@@ -42,10 +42,7 @@ func (m *Manager) saveRelayAccount() {
 		m.store.RemoveItem(relayAccountStorageKey)
 		return
 	}
-	raw, err := json.Marshal(account)
-	if err == nil {
-		_ = m.store.SetItem(relayAccountStorageKey, string(raw))
-	}
+	_ = storeJSON(m.store, relayAccountStorageKey, account)
 }
 
 func relayAccountServer(raw string) string {
@@ -179,7 +176,7 @@ func (m *Manager) mergeAccountEnvironments(server, token string,
 			}
 		}
 		if index < 0 {
-			m.addAccountProfile(discovered, activateFirst)
+			m.installProfile(discovered, activateFirst)
 			continue
 		}
 		current := profiles[index]
@@ -229,44 +226,6 @@ func mergeAccountRoute(routes []client.Route, relayURL string) []client.Route {
 	return append(next, client.Route{URL: relayURL, Kind: "relay"})
 }
 
-func (m *Manager) addAccountProfile(profile client.EnvironmentProfile, activate bool) {
-	session := m.sessions[profile.ID]
-	if session == nil {
-		session = m.newSession(profile)
-		m.sessions[profile.ID] = session
-	} else {
-		session.profile = profile
-		session.connectProfile(profile)
-	}
-	profiles := append([]client.EnvironmentProfile(nil), m.profiles...)
-	replaced := false
-	for i := range profiles {
-		if profiles[i].ID == profile.ID {
-			profiles[i], replaced = profile, true
-			break
-		}
-	}
-	if !replaced {
-		profiles = append(profiles, profile)
-	}
-	m.profiles = profiles
-	if m.defaultID == "" {
-		m.defaultID = profile.ID
-	}
-	if activate && (m.app == nil || m.app.profile.ID == "") {
-		previous := m.app
-		m.app, m.current = session, profile.ID
-		m.active = session
-		if previous != nil {
-			// TODO(view): the view layer owns closing a session's window;
-			// the old client disposed the replaced session's scope here.
-			previous.disposeEnvironmentSession()
-		}
-	}
-	_ = m.save()
-	m.revision++
-}
-
 func (m *Manager) removeAccountProfiles(server string) {
 	server = strings.TrimRight(strings.TrimSpace(server), "/")
 	var ids []string
@@ -281,12 +240,60 @@ func (m *Manager) removeAccountProfiles(server string) {
 	}
 }
 
+// removeAccountEnvironment takes one discovered environment out of the
+// account's list, so registrations this machine no longer answers on stop
+// looking like duplicates of the one that does.
+func (m *Manager) removeAccountEnvironment(id string) {
+	if id == "" || !m.accountSessionValid() || m.accountBusy {
+		return
+	}
+	server := relayAccountServer(m.accountServer)
+	token := m.accountSession.Token
+	allowHTTP := m.accountAllowHTTP
+	m.accountBusy = true
+	m.accountErr = ""
+	go func() {
+		ctx, cancel := context.WithTimeout(m.lifetime, 30*time.Second)
+		defer cancel()
+		err := client.RelayAccountRemoveEnvironment(ctx, server, token, allowHTTP, id)
+		m.post(func() {
+			m.accountBusy = false
+			if err != nil {
+				m.accountErr = friendlyError(err)
+				return
+			}
+			remaining := make([]client.RelayEnvironment, 0, len(m.accountEnvs))
+			for _, environment := range m.accountEnvs {
+				if environment.EnvironmentID != id {
+					remaining = append(remaining, environment)
+				}
+			}
+			m.accountEnvs = remaining
+			m.forgetAccountEnvironment(server, id)
+		})
+	}()
+}
+
+// forgetAccountEnvironment drops the profile the account created for an
+// environment it no longer lists. A profile with its own direct pairing
+// keeps its token and routes.
+func (m *Manager) forgetAccountEnvironment(server, id string) {
+	server = strings.TrimRight(strings.TrimSpace(server), "/")
+	for _, profile := range m.profiles {
+		if profile.ID == id && profile.AccountServer != "" && profile.AccountServer == server {
+			m.forget(id)
+			return
+		}
+	}
+}
+
 func (m *Manager) signOutRelayAccount() {
 	session := m.accountSession
 	server := relayAccountServer(m.accountServer)
 	allowHTTP := m.accountAllowHTTP
 	m.accountSession = proto.RelayUserSession{}
 	m.accountEnvs = nil
+	m.accountRemoveID = ""
 	m.accountErr = ""
 	m.removeAccountProfiles("")
 	m.saveRelayAccount()

@@ -23,7 +23,7 @@ func (s *Session) mobileEnvironmentMenu(c *ui.Context, chosen *string, reload fu
 			label = *chosen
 		}
 	}
-	ui.Button(c, "").Label("").Label(i18n.T("Environments")).Children(func() {
+	ui.Button(c, "").Label("").Label(i18n.T("Environments")).MinHeight(controlMinHeight(c)).Children(func() {
 		ui.Icon(c, lucide.Network()).FontSize(14)
 		ui.Text(c, label).SingleLine().MaxWidth(180)
 	}).PopoverMenuButton(func(m *ui.Menu) {
@@ -52,7 +52,7 @@ func (s *Session) mobilePullRequestsPage(c *ui.Context) {
 		ui.Column(c).Padding(10, 14, 8, 14).Gap(6).Children(func() {
 			s.mobileEnvironmentMenu(c, &s.mobilePREnv, s.loadMobilePullRequests)
 			stateLabel := map[string]string{"OPEN": i18n.T("Open"), "CLOSED": "Closed", "MERGED": "Merged", "": i18n.T("All PRs")}[s.mobilePRState]
-			ui.Button(c, "").Label("").Label(i18n.T("PR state")).Children(func() {
+			ui.Button(c, "").Label("").Label(i18n.T("PR state")).MinHeight(controlMinHeight(c)).Children(func() {
 				ui.Text(c, stateLabel).SingleLine()
 				ui.Icon(c, lucide.ChevronDown()).FontSize(14)
 			}).PopoverMenuButton(func(m *ui.Menu) {
@@ -96,10 +96,14 @@ func (s *Session) mobilePullRequestsPage(c *ui.Context) {
 				}
 			}
 			if count == 0 && !s.mobilePRBusy && s.mobilePRErr == "" {
-				ui.Column(c).Padding(28).Gap(12).Center().Children(func() {
-					ui.Text(c, i18n.T("No matching pull requests")).FontSize(20).FontWeight(600).TextColor(t.Text)
+				ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 28).Gap(10).Children(func() {
+					ui.Box(c).Size(52, 52).Center().Radius(16).Background(t.Surface).Children(func() {
+						ui.Icon(c, lucide.GitPullRequest()).FontSize(26).TextColor(t.TextMuted)
+					})
+					ui.Text(c, i18n.T("No matching pull requests")).FontSize(18).FontWeight(600).
+						TextColor(t.Text).TextAlign(ui.Center)
 					ui.Text(c, i18n.T("Pull requests from the selected environments' project threads appear here.")).
-						FontSize(14).TextColor(t.TextMuted)
+						FontSize(13.5).FixedLineHeight(19).TextColor(t.TextMuted).TextAlign(ui.Center).MaxWidth(280)
 				})
 			}
 		})
@@ -112,40 +116,65 @@ func (s *Session) mobileUsagePage(c *ui.Context) {
 	t := c.Theme()
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).Padding(4, 16, 24, 16).Gap(10).Children(func() {
-			// The metric and range pickers.
-			ui.Row(c).Gap(4).Children(func() {
+			// Metric is the primary switch: three equal tabs fill the row.
+			ui.Row(c).FillWidth().Gap(2).Padding(3).Radius(12).
+				Background(t.Surface).Border(1, t.Border).Children(func() {
 				for _, option := range []struct {
 					value, label string
 				}{{"cost", i18n.T("Cost")}, {"tokens", i18n.T("Tokens")}, {"limits", i18n.T("Limits")}} {
 					option := option
-					var b ui.Element
-					if s.mobileUsageMetric == option.value {
-						b = ui.PrimaryButton(c, option.label)
-					} else {
-						b = ui.Button(c, option.label)
+					selected := s.mobileUsageMetric == option.value
+					color := t.TextMuted
+					if selected {
+						color = t.AccentText
+					}
+					b := ui.ButtonBase(c).Label(option.label).Grow(1).MinWidth(0).MinHeight(38).
+						AlignItems(ui.Center).Justify(ui.Center).Radius(9).Children(func() {
+						ui.Text(c, option.label).FontSize(13.5).FontWeight(600).TextColor(color).SingleLine()
+					})
+					if selected {
+						b.Background(t.Accent)
+					} else if b.Hovered() {
+						b.Background(t.SurfaceHover)
 					}
 					b.OnClick(func() { s.mobileUsageMetric = option.value })
 				}
 			})
-			ui.Row(c).Gap(4).Children(func() {
-				for _, option := range []struct {
-					days  int
-					label string
-				}{{1, i18n.T("Today")}, {7, "7d"}, {30, "30d"}, {90, "90d"}} {
-					option := option
-					var b ui.Element
-					if s.mobileUsageDays == option.days {
-						b = ui.PrimaryButton(c, option.label)
-					} else {
-						b = ui.Button(c, option.label)
+			// Range is the secondary filter: small tinted chips, not tabs.
+			// It applies to recorded cost and tokens, not to provider limits.
+			if s.mobileUsageMetric != "limits" {
+				ui.Row(c).Gap(6).Children(func() {
+					for _, option := range []struct {
+						days  int
+						label string
+					}{{1, i18n.T("Today")}, {7, "7d"}, {30, "30d"}, {90, "90d"}} {
+						option := option
+						selected := s.mobileUsageDays == option.days
+						color := t.TextMuted
+						if selected {
+							color = t.Accent
+						}
+						b := toolbarButton(c, "").Label(option.label).MinHeight(32).Padding(5, 12).Radius(16).
+							Children(func() {
+								ui.Text(c, option.label).FontSize(12).FontWeight(500).TextColor(color).SingleLine()
+							})
+						if selected {
+							b.Background(t.Accent.Alpha(0.13))
+						} else if b.Hovered() {
+							b.Background(t.SurfaceHover)
+						}
+						b.OnClick(func() {
+							s.mobileUsageDays = option.days
+							s.loadMobileUsage()
+						})
 					}
-					b.OnClick(func() {
-						s.mobileUsageDays = option.days
-						s.loadMobileUsage()
-					})
-				}
-			})
+				})
+			}
 			s.mobileEnvironmentMenu(c, &s.mobileUsageEnv, s.loadMobileUsage)
+			if s.mobileUsageMetric == "limits" {
+				s.mobileUsageLimits(c)
+				return
+			}
 
 			// The report: every selected environment's usage summed.
 			var report proto.UsageReport
@@ -204,7 +233,7 @@ func (s *Session) mobileUsagePage(c *ui.Context) {
 			if available == 0 {
 				ui.Column(c).Gap(8).Children(func() {
 					faint(c, i18n.T("Usage is unavailable. Reconnect an environment or try again."), 14)
-					ui.Button(c, "").Label(i18n.T("Try again")).Children(func() {
+					ui.Button(c, "").Label(i18n.T("Try again")).MinHeight(controlMinHeight(c)).Children(func() {
 						ui.Icon(c, lucide.RefreshCw()).FontSize(15)
 						ui.Text(c, i18n.T("Try again"))
 					}).OnClick(s.loadMobileUsage)
@@ -320,12 +349,49 @@ func (s *Session) mobileUsagePage(c *ui.Context) {
 					}
 				})
 			}
-			ui.Button(c, "").Label(i18n.T("Refresh")).Children(func() {
+			ui.Button(c, "").Label(i18n.T("Refresh")).MinHeight(controlMinHeight(c)).Children(func() {
 				ui.Icon(c, lucide.RefreshCw()).FontSize(15)
 				ui.Text(c, i18n.T("Refresh"))
 			}).OnClick(s.loadMobileUsage)
 		})
 	})
+}
+
+// mobileUsageLimits is the Limits tab: environments report recorded usage
+// but not account quotas or reset times, so it says that plainly rather
+// than showing cost numbers under a limits heading.
+func (s *Session) mobileUsageLimits(c *ui.Context) {
+	t := c.Theme()
+	sessions := s.mobileSessions(s.mobileUsageEnv)
+	available, unavailable := 0, 0
+	for _, session := range sessions {
+		if session.settingsConnectionReady() {
+			available++
+		} else {
+			unavailable++
+		}
+	}
+	if unavailable > 0 {
+		label := i18n.T("environments")
+		if available == 1 {
+			label = i18n.T("environment")
+		}
+		faint(c, i18n.T("Showing %d available %s · %d unavailable", available, label, unavailable), 12)
+	}
+	ui.Column(c).FillWidth().Padding(18).Radius(18).Border(1, t.Border).Background(t.Surface).Gap(12).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Box(c).Size(38, 38).Radius(11).Background(t.Background).Center().Children(func() {
+				ui.Icon(c, lucide.Clock()).FontSize(20).TextColor(t.TextMuted)
+			})
+			ui.Text(c, i18n.T("Provider limits")).FontSize(16).FontWeight(600).TextColor(t.Text).Grow(1).MinWidth(0)
+		})
+		ui.Text(c, i18n.T("The connected servers do not report account quotas or reset times. Cost and Tokens show usage recorded by Roam runs.")).
+			FontSize(13).FixedLineHeight(19).TextColor(t.TextMuted)
+	})
+	ui.Button(c, "").Label(i18n.T("Refresh")).MinHeight(controlMinHeight(c)).Children(func() {
+		ui.Icon(c, lucide.RefreshCw()).FontSize(15)
+		ui.Text(c, i18n.T("Refresh"))
+	}).OnClick(s.loadMobileUsage)
 }
 
 // providerName names a provider the usage page shows.
@@ -357,16 +423,17 @@ func (s *Session) mobileSettingsPage(c *ui.Context) {
 	if s.mobileSettingsDetail != "" {
 		ui.Column(c).Fill().Children(func() {
 			ui.Scroll(c).Grow(1).Children(func() {
-				ui.Column(c).Padding(18).Children(func() {
+				ui.Column(c).Padding(16, 18, 24, 18).Children(func() {
 					s.settingsSectionView(c)
 				})
 			})
 			if settingsSectionSaves(s.settingsSection) {
 				target := s.settingsTarget()
 				if target != nil && target.settingsConnectionReady() {
-					ui.Row(c).Gap(8).Padding(8, 18).Children(func() {
+					ui.Row(c).Gap(8).Padding(10, 18).AlignItems(ui.Center).
+						Background(t.Surface).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 						ui.Spacer(c)
-						save := ui.PrimaryButton(c, "").Label(i18n.T("Save")).Children(func() {
+						save := ui.PrimaryButton(c, "").Label(i18n.T("Save")).MinHeight(controlMinHeight(c)).Children(func() {
 							ui.Icon(c, lucide.Check()).FontSize(15)
 							ui.Text(c, i18n.T("Save"))
 						})
@@ -382,13 +449,15 @@ func (s *Session) mobileSettingsPage(c *ui.Context) {
 	}
 	row := func(title, detail string, icon *ui.SVG, press func()) {
 		r := clickableRow(c, title, func() {
-			ui.Icon(c, icon).FontSize(24).TextColor(t.Text)
-			ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, title).FontSize(16).TextColor(t.Text)
-				ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted).MaxLines(2)
+			ui.Column(c).Size(36, 36).Radius(10).Background(t.Background).Center().Shrink(0).Children(func() {
+				ui.Icon(c, icon).FontSize(20).TextColor(t.TextMuted)
 			})
-			ui.Icon(c, lucide.ChevronRight()).FontSize(18).TextColor(t.TextMuted)
-		}).AlignItems(ui.Center).Gap(12).MinHeight(58).Padding(12, 16)
+			ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, title).FontSize(16).FontWeight(500).TextColor(t.Text)
+				ui.Text(c, detail).FontSize(12).FixedLineHeight(17).TextColor(t.TextMuted).MaxLines(2)
+			})
+			ui.Icon(c, lucide.ChevronRight()).FontSize(18).TextColor(t.TextMuted).Shrink(0)
+		}).AlignItems(ui.Center).Gap(12).MinHeight(64).Padding(10, 12)
 		if r.Clicked() {
 			press()
 		}
@@ -397,25 +466,40 @@ func (s *Session) mobileSettingsPage(c *ui.Context) {
 	if s.manager != nil {
 		count = len(s.manager.profiles)
 	}
+	items := []struct {
+		title, detail string
+		icon          *ui.SVG
+		press         func()
+	}{
+		{i18n.T("Account"), i18n.T("Use one Relay account to find your computers across networks."),
+			lucide.UserRound(), func() { s.openMobileSettingsSection("account") }},
+		{i18n.T("Environments"), i18n.T("%d saved · manage connections and names", count),
+			lucide.Network(), func() { s.openMobileSettingsSection("environments") }},
+		{i18n.T("Appearance"), i18n.T("Theme and accent on this client"),
+			lucide.Sparkles(), func() { s.openMobileSettingsSection("appearance") }},
+		{i18n.T("General"), i18n.T("The environment's name and defaults for new threads."),
+			lucide.Settings(), func() { s.openMobileSettingsSection("general") }},
+		{i18n.T("Providers"), i18n.T("CLI status, models and sign in by environment"),
+			lucide.Bot(), func() { s.openMobileSettingsSection("providers") }},
+		{i18n.T("Worktrees"), i18n.T("Checkouts used by your threads"),
+			lucide.GitBranch(), func() { s.openMobileSettingsSection("worktrees") }},
+		{i18n.T("Projects"), i18n.T("Folders and conversations across environments"),
+			lucide.Folder(), func() { s.mobilePage = "projects" }},
+		{i18n.T("About"), i18n.T("Server and protocol information"),
+			lucide.Info(), func() { s.openMobileSettingsSection("about") }},
+	}
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).Padding(18).Gap(22).Children(func() {
-			ui.Column(c).Radius(24).Background(t.Surface).Children(func() {
-				row(i18n.T("Account"), i18n.T("Use one Relay account to find your computers across networks."),
-					lucide.UserRound(), func() { s.openMobileSettingsSection("account") })
-				row(i18n.T("Environments"), i18n.T("%d saved · manage connections and names", count),
-					lucide.Network(), func() { s.openMobileSettingsSection("environments") })
-				row(i18n.T("Appearance"), i18n.T("Theme and accent on this client"),
-					lucide.Sparkles(), func() { s.openMobileSettingsSection("appearance") })
-				row(i18n.T("General"), i18n.T("The environment's name and defaults for new threads."),
-					lucide.Settings(), func() { s.openMobileSettingsSection("general") })
-				row(i18n.T("Providers"), i18n.T("CLI status, models and sign in by environment"),
-					lucide.Bot(), func() { s.openMobileSettingsSection("providers") })
-				row(i18n.T("Worktrees"), i18n.T("Checkouts used by your threads"),
-					lucide.GitBranch(), func() { s.openMobileSettingsSection("worktrees") })
-				row(i18n.T("Projects"), i18n.T("Folders and conversations across environments"),
-					lucide.Folder(), func() { s.mobilePage = "projects" })
-				row(i18n.T("About"), i18n.T("Server and protocol information"),
-					lucide.Info(), func() { s.openMobileSettingsSection("about") })
+		ui.Column(c).Padding(16, 18, 24, 18).Gap(22).Children(func() {
+			ui.Column(c).Radius(18).Background(t.Surface).Clip().Children(func() {
+				for i, item := range items {
+					item := item
+					if i > 0 {
+						ui.Row(c).Padding(0, 16).Children(func() {
+							ui.Box(c).Grow(1).Height(1).Background(t.Border)
+						})
+					}
+					row(item.title, item.detail, item.icon, item.press)
+				}
 			})
 		})
 	})

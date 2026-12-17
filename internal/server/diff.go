@@ -17,19 +17,12 @@ func (s *Server) handleWorkingDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := s.Service.ThreadDir(r.Context(), t)
-	diff, err := git.ReviewDiff(r.Context(), dir, "HEAD", "", nil, false, false, true)
+	diff, err := git.WorkingDiff(r.Context(), dir)
 	if err != nil {
 		writeError(w, statusFor(err), "diff", err.Error())
 		return
 	}
-	staged := git.StagedPaths(r.Context(), dir)
-	untracked := git.UntrackedPaths(r.Context(), dir)
-	files := make([]proto.DiffFile, 0, len(diff.Files))
-	for _, file := range diff.Files {
-		files = append(files, proto.DiffFile{Path: file.Path, Additions: file.Additions, Deletions: file.Deletions,
-			Staged: staged[file.Path], Untracked: untracked[file.Path]})
-	}
-	writeJSON(w, 200, proto.WorkingDiff{Patch: diff.Patch, Files: files})
+	writeJSON(w, 200, diff)
 }
 
 func (s *Server) handleStageFiles(w http.ResponseWriter, r *http.Request) {

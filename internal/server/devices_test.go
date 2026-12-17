@@ -3,7 +3,6 @@ package server
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -35,23 +34,6 @@ func TestDeviceGrantsPairAuthenticateAndRevoke(t *testing.T) {
 	if code := env.request(t, http.MethodGet, "/api/v1/state", nil, pairing.Token, nil); code != http.StatusOK {
 		t.Fatalf("device token state = %d", code)
 	}
-	// The pairing exchange hands back the token the device holds, so a
-	// revoked grant stops working there too.
-	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"},
-		"subject_token": {pairing.Token}}
-	resp, err := http.PostForm(env.http.URL+"/oauth/token", form)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var exchanged struct {
-		AccessToken string `json:"access_token"`
-	}
-	err = json.NewDecoder(resp.Body).Decode(&exchanged)
-	resp.Body.Close()
-	if err != nil || resp.StatusCode != http.StatusOK || exchanged.AccessToken != pairing.Token {
-		t.Fatalf("token exchange with a paired device = %d, %+v, %v", resp.StatusCode, exchanged, err)
-	}
-
 	// The asking device sees itself, and its visit.
 	var listed struct {
 		Devices []proto.DeviceGrant `json:"devices"`
@@ -176,7 +158,12 @@ func TestRevokedDeviceTicketCannotOpenASocket(t *testing.T) {
 		t.Fatalf("a paired device cannot open its socket: %v", err)
 	}
 	conn.Close(websocket.StatusNormalClosure, "")
-	// The ticket is one-time already; mint another for after revocation.
+	if again, resp, err := dial(held.Ticket); err == nil {
+		again.CloseNow()
+		t.Fatal("a used ticket opened a second socket")
+	} else if resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("used ticket = %v, %v", resp, err)
+	}
 	if code := env.request(t, http.MethodPost, "/api/auth/websocket-ticket", map[string]any{}, pairing.Token, &held); code != http.StatusOK {
 		t.Fatalf("ticket = %d", code)
 	}

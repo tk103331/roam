@@ -85,7 +85,13 @@ func (s *Session) mobileHomeScreen(c *ui.Context) {
 			}
 		})
 		s.mobileComposeButton(c)
-		s.mobileBottomNavigation(c)
+		s.mobileStatus(c)
+		// A settings section is a detail page with its own back button:
+		// hiding the tab bar gives its form the room and keeps the
+		// hierarchy to one direction.
+		if !(s.mobilePage == "settings" && s.mobileSettingsDetail != "") {
+			s.mobileBottomNavigation(c)
+		}
 	})
 }
 
@@ -97,7 +103,7 @@ func (s *Session) mobileHomeHeader(c *ui.Context) {
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(10, 14).Children(func() {
 			iconBtn(c, lucide.ChevronLeft(), i18n.T("Close search"), s.closeMobileThreadSearch)
 			field := ui.SearchField(c, &s.sidebarQuery).Label(i18n.T("Search threads")).
-				Placeholder(i18n.T("Search threads")).AutoFocus().Grow(1)
+				Placeholder(i18n.T("Search threads")).MinHeight(controlMinHeight(c)).AutoFocus().Grow(1)
 			_ = field
 		})
 		return
@@ -118,9 +124,17 @@ func (s *Session) mobileHomeHeader(c *ui.Context) {
 	default:
 		title = ""
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(4).Padding(10, 14).Children(func() {
+	detail := s.mobilePage == "settings" && s.mobileSettingsDetail != ""
+	padV, padH := float32(10), float32(14)
+	titleSize, titleWeight := float32(24), 500
+	if detail {
+		// Subpages share the compact header of a thread or surface.
+		padV, padH = 6, 10
+		titleSize, titleWeight = 17, 600
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Padding(padV, padH).Children(func() {
 		// The way back sits at the top left, where a phone's does.
-		if s.mobilePage == "settings" && s.mobileSettingsDetail != "" {
+		if detail {
 			iconBtn(c, lucide.ChevronLeft(), i18n.T("Back to settings"), func() {
 				if s.mobileSettingsDetail == "environments" {
 					s.setSettingsSection("environments")
@@ -129,7 +143,7 @@ func (s *Session) mobileHomeHeader(c *ui.Context) {
 			})
 		}
 		if title != "" {
-			ui.Text(c, title).FontSize(24).FontWeight(500).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+			ui.Text(c, title).FontSize(titleSize).FontWeight(titleWeight).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
 		} else {
 			brandWordmark(c, 26)
 		}
@@ -225,10 +239,14 @@ func (s *Session) mobileThreadsPage(c *ui.Context) {
 				if s.sidebarQuery != "" {
 					message = i18n.T("No threads match your search.")
 				}
-				ui.Column(c).Padding(24).Gap(10).Children(func() {
-					ui.Text(c, i18n.T("Your conversations")).FontSize(18).FontWeight(600).TextColor(t.Text)
-					ui.Text(c, message).FontSize(14).TextColor(t.TextMuted)
-					ui.Button(c, "").Label(i18n.T("Projects")).Children(func() {
+				ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 32).Gap(10).Children(func() {
+					ui.Box(c).Size(52, 52).Center().Radius(16).Background(t.Surface).Children(func() {
+						ui.Icon(c, lucide.MessageSquare()).FontSize(26).TextColor(t.TextMuted)
+					})
+					ui.Text(c, i18n.T("Your conversations")).FontSize(18).FontWeight(600).TextColor(t.Text).TextAlign(ui.Center)
+					ui.Text(c, message).FontSize(13.5).FixedLineHeight(19).TextColor(t.TextMuted).
+						TextAlign(ui.Center).MaxWidth(280)
+					ui.Button(c, "").Label(i18n.T("Projects")).MinHeight(controlMinHeight(c)).Children(func() {
 						ui.Icon(c, lucide.FolderOpen()).FontSize(15)
 						ui.Text(c, i18n.T("Projects"))
 					}).OnClick(func() { s.mobilePage = "projects" })
@@ -263,6 +281,9 @@ func (s *Session) mobileThreadRow(c *ui.Context, row mobileThread) {
 		ui.Column(c).Gap(6).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, title).FontSize(16).FontWeight(500).TextColor(titleColor).SingleLine()
 			subtitle := session.envName()
+			if name := strings.TrimSpace(row.project.Name); name != "" {
+				subtitle = name + " · " + subtitle
+			}
 			if !session.settingsConnectionReady() {
 				subtitle += " · " + session.connectionLabel()
 			}
@@ -285,8 +306,6 @@ func (s *Session) mobileThreadRow(c *ui.Context, row mobileThread) {
 				ui.Icon(c, lucide.Archive()).FontSize(15).TextColor(t.TextMuted)
 			case row.pinned:
 				ui.Icon(c, lucide.Pin()).FontSize(14).TextColor(t.TextMuted)
-			default:
-				ui.Icon(c, lucide.Check()).FontSize(14).TextColor(t.TextMuted)
 			}
 		})
 	})

@@ -126,6 +126,13 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 // active environment answers, then its workspace.
 func (m *Manager) view(c *ui.Context) {
 	a := m.active
+	// Android and iOS deliver the system back gesture as Escape, which the
+	// frame routes to an open menu or dialog first and to the window's
+	// shortcuts only when no overlay took it. That makes back close a menu
+	// without leaving the page, then return one level on the next press.
+	if a != nil && mobileBackKey() && a.backAvailable() && c.Shortcut(0, ui.KeyEscape) {
+		a.navigateBack()
+	}
 	if a == nil {
 		windowScreen(c, func() { connectScreen(c, nil, m) })
 		return
@@ -256,13 +263,11 @@ func conversation(c *ui.Context, a *Session) {
 	})
 }
 
-// narrowLayout is the phone layout: one column.
+// narrowLayout is the phone layout: one column. Connection notices sit at
+// the bottom of each phone view instead of above its content.
 func narrowLayout(c *ui.Context, a *Session) {
 	ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
 		windowTitleBar(c)
-		if a.profile.ID != "" && (a.transportBlocked || a.offline || !a.connected || a.connectionRecovered) {
-			a.banner(c)
-		}
 		ui.Box(c).Grow(1).FillWidth().Clip().Children(func() { a.narrowView(c) })
 	})
 	overlays(c, a, a.manager)
@@ -319,6 +324,62 @@ func (s *Session) banner(c *ui.Context) {
 				}
 			})
 	}
+}
+
+// hasConnectionNotice reports whether this session has a connection state
+// or error worth showing.
+func (s *Session) hasConnectionNotice() bool {
+	if s.connectionRecovered || s.transportBlocked {
+		return true
+	}
+	if s.profile.ID != "" && (s.offline || !s.connected || s.connecting) {
+		return true
+	}
+	return s.connErr != ""
+}
+
+// mobileStatus is the phone's connection notice: a docked bar at the
+// bottom of the view, above the bottom navigation or composer, so a
+// reconnecting, rejected or reconnected environment never pushes the page
+// down or covers its header.
+func (s *Session) mobileStatus(c *ui.Context) {
+	if !s.hasConnectionNotice() {
+		return
+	}
+	t := c.Theme()
+	ui.Column(c).FillWidth().Gap(6).Padding(8, 12).
+		Background(t.Surface).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
+		if s.connectionRecovered {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Icon(c, lucide.Check()).FontSize(13).TextColor(t.Success)
+				ui.Text(c, i18n.T("Reconnected to the environment.")).FontSize(12).TextColor(t.TextMuted).Grow(1)
+				ui.Button(c, i18n.T("Dismiss")).MinHeight(controlMinHeight(c)).OnClick(func() {
+					s.connectionRecovered = false
+				})
+			})
+		}
+		if s.transportBlocked {
+			ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+				text(c, s.connectionLabel(), 12, t.Danger)
+				s.authorizationAction(c)
+			})
+		} else if s.profile.ID != "" && (s.offline || !s.connected || s.connecting) {
+			ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+				text(c, s.connectionLabel(), 12, t.TextMuted)
+				if s.connErr != "" {
+					ui.Text(c, s.connErr).FontSize(12).TextColor(t.Danger).MaxLines(3)
+				}
+				s.reconnectButton(c)
+			})
+		} else if s.connErr != "" {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, s.connErr).FontSize(12).TextColor(t.Danger).MaxLines(3).Grow(1)
+				ui.Button(c, i18n.T("Dismiss")).MinHeight(controlMinHeight(c)).OnClick(func() {
+					s.connErr = ""
+				})
+			})
+		}
+	})
 }
 
 // content draws what the header belongs to: the open thread, the

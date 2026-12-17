@@ -21,11 +21,8 @@ type terminalSession interface {
 }
 
 // terminalHub owns the open terminal sessions. Each one connects to the
-// environment's terminal WebSocket and shows through the terminal
-// plugin's view, which draws the shell itself.
-//
-// The terminal plugin needs the libghostty-vt library, which ships with
-// desktop apps; a phone has no terminal surface, and its hub is a stub.
+// environment's terminal WebSocket and is drawn either by the desktop
+// terminal plugin or by the client's VT screen on the web and phones.
 type terminalHub struct {
 	mu    sync.Mutex
 	terms map[string]terminalSession
@@ -43,15 +40,16 @@ func (h *terminalHub) get(sessionID string) terminalSession {
 	return h.terms[sessionID]
 }
 
-// open attaches a terminal to the session's WebSocket.
-func (h *terminalHub) open(sessionID, rawURL string) terminalSession {
+// open attaches a terminal to the session's WebSocket. invalidate asks
+// the UI for a frame when the terminal model has new output.
+func (h *terminalHub) open(sessionID, rawURL string, invalidate func()) terminalSession {
 	h.mu.Lock()
 	if t := h.terms[sessionID]; t != nil {
 		h.mu.Unlock()
 		return t
 	}
 	conn := &terminalConn{url: rawURL}
-	t, err := newTerminalSession(conn)
+	t, err := newTerminalSession(conn, invalidate)
 	if err != nil {
 		h.mu.Unlock()
 		return nil
@@ -123,6 +121,10 @@ type terminalConn struct {
 	writeMu sync.Mutex
 }
 
+// terminalDialTimeout bounds the WebSocket handshake only; the established
+// connection stays open until it fails or is hung up.
+var terminalDialTimeout = 15 * time.Second
+
 func (c *terminalConn) dial() {
 	c.mu.Lock()
 	if c.conn != nil || c.dialing || c.closed {
@@ -132,9 +134,9 @@ func (c *terminalConn) dial() {
 	c.dialing = true
 	c.mu.Unlock()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
+		ctx, cancel := context.WithTimeout(context.Background(), terminalDialTimeout)
 		conn, resp, err := websocket.Dial(ctx, c.url, nil)
+		cancel()
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}
@@ -149,6 +151,11 @@ func (c *terminalConn) dial() {
 			c.mu.Unlock()
 			return
 		}
+		if c.closed {
+			c.mu.Unlock()
+			_ = conn.CloseNow()
+			return
+		}
 		conn.SetReadLimit(1 << 20)
 		c.conn = conn
 		if c.cond != nil {
@@ -158,7 +165,7 @@ func (c *terminalConn) dial() {
 		// The pump moves every frame's payload into the pending buffer
 		// the terminal's reads drain.
 		for {
-			typ, data, readErr := conn.Read(ctx)
+			typ, data, readErr := conn.Read(context.Background())
 			if readErr != nil {
 				c.mu.Lock()
 				c.readErr = readErr

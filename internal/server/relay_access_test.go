@@ -231,3 +231,49 @@ func TestSavedRelayUpgradeDoesNotBlockStartup(t *testing.T) {
 		t.Fatalf("saved Relay upgrade blocked startup for %s", elapsed)
 	}
 }
+
+// TestRelayAccessReplacesStaleRegistration keeps the old refusal for a
+// second configuration that did not ask to replace, and lets an explicit
+// Connect Relay register a computer the account had removed.
+func TestRelayAccessReplacesStaleRegistration(t *testing.T) {
+	const userToken = "e2e-user-token-0123456789abcdef"
+	e := newTestEnv(t)
+	calls := 0
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/relay/environments" {
+			http.NotFound(w, r)
+			return
+		}
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"connectToken":"{{SECRET_n4md2xqg}}`+string(rune('0'+calls))+`"}`)
+	}))
+	t.Cleanup(hub.Close)
+
+	config := proto.RelayAccessConfig{Server: hub.URL, UserToken: userToken, AllowHTTP: true}
+	if code, raw := e.rawRequest(t, http.MethodPost, "/api/v1/access/relay", config, e.token); code != http.StatusOK {
+		t.Fatalf("first configure = %d: %s", code, raw)
+	}
+	if code := e.request(t, http.MethodPost, "/api/v1/access/relay", config, e.token, nil); code != http.StatusConflict {
+		t.Fatalf("second configure without replace = %d, want 409", code)
+	}
+	config.Replace = true
+	var status proto.RelayAccessStatus
+	if code := e.request(t, http.MethodPost, "/api/v1/access/relay", config, e.token, &status); code != http.StatusOK {
+		t.Fatalf("configure with replace = %d", code)
+	}
+	if !status.Configured || status.Server != hub.URL || status.Route != hub.URL+"/e/"+e.server.Identity.ID {
+		t.Fatalf("status after replace = %#v", status)
+	}
+	credentials, err := loadRelayCredentials(e.server.Config.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if credentials.ConnectToken != "{{SECRET_n4md2xqg}}2" {
+		t.Fatalf("connect token = %q, want the replacement", credentials.ConnectToken)
+	}
+	if calls != 2 {
+		t.Fatalf("relay registration calls = %d, want 2", calls)
+	}
+}

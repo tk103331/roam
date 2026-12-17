@@ -14,11 +14,6 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LUCIDE = os.path.join(ROOT, "internal", "app", "icons", "lucide")
 
-# Icons renamed or removed in newer Lucide sets: map the client's name
-# to the name the icon file keeps.
-ALIASES = {"Columns": "Columns2"}
-
-
 def escape(text: str) -> str:
     out = []
     for ch in text:
@@ -42,8 +37,8 @@ def main() -> int:
         icons = json.load(handle)
 
     used = subprocess.run(
-        ["grep", "-rho", "lucide\\.[A-Z][A-Za-z]*", "internal/app", "cmd", "--include=*.go"],
-        capture_output=True, text=True, cwd=ROOT).stdout.split()
+        ["grep", "-rho", "--include=*.go", "lucide\\.[A-Z][A-Za-z0-9]*", "internal/app", "cmd"],
+        capture_output=True, text=True, cwd=ROOT, check=True).stdout.split()
     names = sorted({ref.removeprefix("lucide.") for ref in used})
 
     lines = [
@@ -60,10 +55,10 @@ def main() -> int:
     ]
     count = 0
     for name in names:
-        source = icons.get(ALIASES.get(name, name))
+        source = icons.get(name)
         if source is None:
             print(f"MISSING: {name}", file=sys.stderr)
-            continue
+            return 1
         if count > 0:
             lines.append("")
         count += 1

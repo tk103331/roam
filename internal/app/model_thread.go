@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"mime"
 	"net/url"
@@ -96,7 +95,6 @@ func (s *Session) selectThread(id string) {
 	if surface := s.surface; surface != "" {
 		s.openSurface(surface)
 	}
-	s.refreshQueue()
 	s.loadDetail(id)
 	s.loadBranches(id)
 }
@@ -181,7 +179,7 @@ func (s *Session) send() {
 	_, submitting := s.inflight[id]
 	if s.running || submitting {
 		s.queued[id] = append(s.queued[id], queuedPrompt{Text: text, Attachments: attachments})
-		s.refreshQueue()
+		_ = s.persistPendingMessages()
 		return
 	}
 	s.sendPrompt(id, text, attachments)
@@ -201,7 +199,7 @@ func (s *Session) sendRequest(threadID string, prompt queuedPrompt) {
 	if s.client() == nil || s.transportBlocked {
 		s.queued[threadID] = append([]queuedPrompt{prompt}, s.queued[threadID]...)
 		s.queuePaused = true
-		s.refreshQueue()
+		_ = s.persistPendingMessages()
 		return
 	}
 	attachments := prompt.Attachments
@@ -222,7 +220,7 @@ func (s *Session) sendRequest(threadID string, prompt queuedPrompt) {
 		if threadID == s.selected {
 			s.running = false
 		}
-		s.refreshQueue()
+		_ = s.persistPendingMessages()
 		s.connErr = i18n.T("Could not save the pending message. It has not been sent: ") + err.Error()
 		return
 	}
@@ -244,7 +242,7 @@ func (s *Session) sendRequest(threadID string, prompt queuedPrompt) {
 			if client.IsAuthorizationError(err) {
 				s.blockTransport(err)
 			}
-			s.refreshQueue()
+			_ = s.persistPendingMessages()
 		} else {
 			if reconcile && threadID == s.selected {
 				s.loadDetail(threadID)
@@ -331,20 +329,14 @@ func (s *Session) maybeFlush(threadID string) {
 	next := queue[0]
 	s.queued[threadID] = queue[1:]
 	s.sendPrompt(threadID, next.Text, next.Attachments)
-	s.refreshQueue()
+	_ = s.persistPendingMessages()
 }
 
-// refreshQueue shows the open thread's queued prompts.
-func (s *Session) refreshQueue() {
-	s.persistPendingMessages()
-	queue := s.queued[s.selected]
-	if len(queue) == 0 {
-		s.queue = nil
-		return
-	}
-	next := make([]queuedPrompt, len(queue))
-	copy(next, queue)
-	s.queue = next
+// currentQueue is the open thread's waiting prompts. The stored queue is
+// the only copy: a view reads it directly instead of keeping a mirror
+// that every mutation would have to refresh.
+func (s *Session) currentQueue() []queuedPrompt {
+	return s.queued[s.selected]
 }
 
 // checkQueuedDelivery reads only. A missing receipt is not proof that an
@@ -385,7 +377,7 @@ func (s *Session) checkQueuedDelivery(threadID, requestID string) {
 			}
 		}
 		s.connErr = ""
-		s.refreshQueue()
+		_ = s.persistPendingMessages()
 		if threadID == s.selected {
 			s.loadDetail(threadID)
 		}
@@ -405,7 +397,7 @@ func (s *Session) retryQueuedRequest(threadID, requestID string) {
 			s.queued[threadID] = append(queue[:i:i], queue[i+1:]...)
 			s.connErr = ""
 			s.sendRequest(threadID, prompt)
-			s.refreshQueue()
+			_ = s.persistPendingMessages()
 			return
 		}
 	}
@@ -420,7 +412,7 @@ func (s *Session) dropQueued(i int) {
 	}
 	removed := queue[i]
 	s.queued[id] = append(queue[:i:i], queue[i+1:]...)
-	s.refreshQueue()
+	_ = s.persistPendingMessages()
 	if !removed.Uncertain {
 		s.discardAttachments(removed.Attachments)
 	}
@@ -448,43 +440,15 @@ func (s *Session) attachPaths(uris []string) {
 
 // attachFiles uploads picked files and shows them above the composer.
 func (s *Session) attachFiles(files []pickedFile) {
-	c := s.client()
-	if c == nil || len(files) == 0 {
-		return
-	}
-	if s.client() != nil {
-		s.connErr = ""
-	}
 	threadID := s.selected
-	for _, f := range files {
-		f := f
-		go func() {
-			ctx, cancel := context.WithTimeout(s.lifetime, 60*time.Second)
-			defer cancel()
-			src, err := f.open()
-			if err != nil {
-				s.post(func() { s.connErr = i18n.T("Could not read ") + f.Name + ": " + err.Error() })
-				return
-			}
-			attachment, uploadErr := c.Upload(ctx, f.Name, f.MIME, src)
-			_ = src.Close()
-			if f.Temporary && f.Path != "" {
-				_ = os.Remove(f.Path)
-			}
-			s.post(func() {
-				if uploadErr != nil {
-					s.connErr = friendlyError(uploadErr)
-					return
-				}
-				if s.selected == threadID {
-					s.attachments = append(s.attachments, attachment)
-					s.saveAttachmentDraft()
-					return
-				}
-				s.addAttachmentDraft(threadID, attachment)
-			})
-		}()
-	}
+	s.uploadFiles(files, &s.connErr, func(attachment proto.Attachment) {
+		if s.selected != threadID {
+			s.addAttachmentDraft(threadID, attachment)
+			return
+		}
+		s.attachments = append(s.attachments, attachment)
+		s.saveAttachmentDraft()
+	})
 }
 
 // pickNewThreadAttachments stages files before the thread exists. The files
@@ -508,19 +472,25 @@ func (s *Session) attachNewThreadPaths(uris []string) {
 }
 
 func (s *Session) attachNewThreadFiles(files []pickedFile) {
+	s.uploadFiles(files, &s.connErr, func(attachment proto.Attachment) {
+		s.newThreadFiles = append(s.newThreadFiles, attachment)
+	})
+}
+
+// uploadFiles captures the connection at drop time and delivers results on the UI thread.
+func (s *Session) uploadFiles(files []pickedFile, errText *string, accept func(proto.Attachment)) {
 	c := s.client()
 	if c == nil || len(files) == 0 {
 		return
 	}
-	s.connErr = ""
+	*errText = ""
 	for _, f := range files {
-		f := f
 		go func() {
 			ctx, cancel := context.WithTimeout(s.lifetime, 60*time.Second)
 			defer cancel()
 			src, err := f.open()
 			if err != nil {
-				s.post(func() { s.connErr = i18n.T("Could not read ") + f.Name + ": " + err.Error() })
+				s.post(func() { *errText = i18n.T("Could not read ") + f.Name + ": " + err.Error() })
 				return
 			}
 			attachment, uploadErr := c.Upload(ctx, f.Name, f.MIME, src)
@@ -530,10 +500,10 @@ func (s *Session) attachNewThreadFiles(files []pickedFile) {
 			}
 			s.post(func() {
 				if uploadErr != nil {
-					s.connErr = friendlyError(uploadErr)
+					*errText = friendlyError(uploadErr)
 					return
 				}
-				s.newThreadFiles = append(s.newThreadFiles, attachment)
+				accept(attachment)
 			})
 		}()
 	}
@@ -551,7 +521,26 @@ func (s *Session) removeNewThreadAttachment(id string) {
 	s.discardAttachments([]proto.Attachment{{ID: id}})
 }
 
+func (s *Session) saveAttachmentDraft() {
+	s.saveAttachmentDraftFor(s.selected, s.attachments)
+}
+
+func (s *Session) removeAttachmentDraft(threadID string) {
+	if _, ok := s.attachmentDrafts[threadID]; ok {
+		s.saveAttachmentDraftFor(threadID, nil)
+	}
+}
+
+// An upload can finish after the user has switched threads.
+func (s *Session) addAttachmentDraft(threadID string, attachment proto.Attachment) {
+	files := s.attachmentDrafts[threadID]
+	s.saveAttachmentDraftFor(threadID, append(files, attachment))
+}
+
 func (s *Session) saveAttachmentDraftFor(threadID string, attachments []proto.Attachment) {
+	if threadID == "" {
+		return
+	}
 	drafts := s.attachmentDrafts
 	next := make(map[string][]proto.Attachment, len(drafts)+1)
 	for id, files := range drafts {
@@ -563,9 +552,8 @@ func (s *Session) saveAttachmentDraftFor(threadID string, attachments []proto.At
 		next[threadID] = append([]proto.Attachment(nil), attachments...)
 	}
 	s.attachmentDrafts = next
-	raw, _ := json.Marshal(next)
 	if s.store != nil {
-		_ = s.store.SetItem("attachmentDrafts", string(raw))
+		_ = storeJSON(s.store, "attachmentDrafts", next)
 	}
 }
 
@@ -630,7 +618,7 @@ func (s *Session) stop() {
 	// Stop ends the turn and what was queued behind it.
 	queued := s.queued[id]
 	s.queued[id] = nil
-	s.refreshQueue()
+	_ = s.persistPendingMessages()
 	for _, prompt := range queued {
 		if !prompt.Uncertain {
 			s.discardAttachments(prompt.Attachments)
@@ -918,14 +906,12 @@ func (s *Session) persistDrafts() {
 		}
 	}
 	s.drafts = next
-	if raw, err := json.Marshal(next); err == nil {
-		_ = s.store.SetItem("drafts", string(raw))
-	}
+	_ = storeJSON(s.store, "drafts", next)
 }
 
 // draftFor is a thread's unsent text when it is not the open one.
 func (s *Session) draftFor(id string) string {
-	if id == s.selected && (s.manager == nil || s.manager.app == s) {
+	if id == s.selected && (s.manager == nil || s.manager.active == s) {
 		return ""
 	}
 	return s.drafts[id]
@@ -948,49 +934,7 @@ func (s *Session) togglePin(t proto.Thread) {
 		next[t.ID] = true
 	}
 	s.pinned = next
-	if raw, err := json.Marshal(next); err == nil {
-		_ = s.store.SetItem("pinnedThreads", string(raw))
-	}
-}
-
-// addAttachmentDraft stages a file for a thread that is not open, as
-// when an upload finishes after the reader switched away.
-func (s *Session) addAttachmentDraft(threadID string, attachment proto.Attachment) {
-	if threadID == "" {
-		return
-	}
-	drafts := s.attachmentDrafts
-	next := make(map[string][]proto.Attachment, len(drafts)+1)
-	for key, value := range drafts {
-		next[key] = value
-	}
-	next[threadID] = append(next[threadID], attachment)
-	s.attachmentDrafts = next
-	if raw, err := json.Marshal(next); err == nil {
-		_ = s.store.SetItem("attachmentDrafts", string(raw))
-	}
-}
-
-// saveAttachmentDraft stores the open thread's staged files.
-func (s *Session) saveAttachmentDraft() {
-	id := s.selected
-	if id == "" {
-		return
-	}
-	drafts := s.attachmentDrafts
-	next := make(map[string][]proto.Attachment, len(drafts)+1)
-	for key, value := range drafts {
-		next[key] = value
-	}
-	if files := s.attachments; len(files) > 0 {
-		next[id] = append([]proto.Attachment(nil), files...)
-	} else {
-		delete(next, id)
-	}
-	s.attachmentDrafts = next
-	if raw, err := json.Marshal(next); err == nil {
-		_ = s.store.SetItem("attachmentDrafts", string(raw))
-	}
+	_ = storeJSON(s.store, "pinnedThreads", next)
 }
 
 // pasteAttachments takes images and files pasted into the composer.
@@ -1100,7 +1044,7 @@ func (s *Session) markSeen(t proto.Thread) {
 // threadUnread reports whether a thread finished work after the reader
 // last saw it.
 func (s *Session) threadUnread(t proto.Thread) bool {
-	if (t.ID == s.selected && (s.manager == nil || s.manager.app == s)) || t.Status == proto.ThreadRunning {
+	if (t.ID == s.selected && (s.manager == nil || s.manager.active == s)) || t.Status == proto.ThreadRunning {
 		return false
 	}
 	at, ok := s.seen[t.ID]
@@ -1120,9 +1064,7 @@ func (s *Session) setProjectCollapsed(id string, collapsed bool) {
 	}
 	next[id] = collapsed
 	s.sidebarCollapsed = next
-	if raw, err := json.Marshal(next); err == nil {
-		_ = s.store.SetItem("sidebarCollapsed", string(raw))
-	}
+	_ = storeJSON(s.store, "sidebarCollapsed", next)
 }
 
 // statusSectionCollapsed keeps Working and Projects open, and Settled
@@ -1155,9 +1097,7 @@ func (s *Session) setStatusSectionCollapsed(id string, collapsed bool) {
 	} else {
 		s.sidebarCollapsed = next
 	}
-	if raw, err := json.Marshal(next); err == nil {
-		_ = store.SetItem("inboxCollapsed", string(raw))
-	}
+	_ = storeJSON(store, "inboxCollapsed", next)
 }
 
 // setRightOpen shows or hides the right panel and remembers it.
@@ -1170,6 +1110,14 @@ func (s *Session) setRightOpen(open bool) {
 	_ = s.store.SetItem("rightOpen", value)
 	if open {
 		s.openSurface(s.surface)
+	}
+}
+
+// terminalInvalidate asks the UI for a frame after terminal output
+// changed, from the terminal's reader goroutine.
+func (s *Session) terminalInvalidate() {
+	if s.post != nil {
+		s.post(func() {})
 	}
 }
 

@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -81,9 +79,6 @@ func (s *Session) connectWithRoutes(profile client.EnvironmentProfile, newAddres
 				if environmentID == "" {
 					environmentID = profile.ID
 				}
-				if environmentID == "" {
-					environmentID = client.LegacyEnvironmentID(c.BaseURL)
-				}
 				if existing := s.manager.sessions[environmentID]; existing != nil && existing != s {
 					if err := existing.adoptEnvironment(profile, c, st, true); err != nil {
 						s.connErr = i18n.T("Could not save environment: ") + err.Error()
@@ -132,18 +127,7 @@ func (s *Session) finishConnection(c *client.Client, st proto.State, wasConnecte
 	s.transportBlocked = false
 	s.closeCredentials()
 	s.routeRecovery.enter(time.Now(), routeKind(s.profile.Routes, c.BaseURL))
-	s.eventSeq = st.Seq
-	s.markOnline()
-	s.connected = true
-	s.startStream(c, st.Seq)
-	s.loadApprovals()
-	if wasConnected {
-		if thread := s.selected; thread != "" {
-			// The new snapshot's sequence skips events missed while offline.
-			// Refresh the transcript without replacing the unsent draft.
-			s.loadDetail(thread)
-		}
-	}
+	s.restartStreams(c, st.Seq, wasConnected)
 	if thread, ok := s.store.GetItem("selectedThread"); !wasConnected && ok && thread != "" {
 		for _, th := range st.Threads {
 			if th.ID == thread {
@@ -152,6 +136,23 @@ func (s *Session) finishConnection(c *client.Client, st proto.State, wasConnecte
 			}
 		}
 	}
+}
+
+// restartStreams moves the session onto c after a snapshot: events resume
+// from seq, waiting approvals are picked up again, and the open transcript
+// is refreshed when the reader already had one. The snapshot itself is
+// applied by the caller, which knows how it was obtained.
+func (s *Session) restartStreams(c *client.Client, seq int64, refreshThread bool) {
+	s.eventSeq = seq
+	if id := s.selected; id != "" && refreshThread {
+		// The snapshot skips events missed while offline; refresh the
+		// transcript without replacing the unsent draft.
+		s.loadDetail(id)
+	}
+	s.connected = true
+	s.startStream(c, seq)
+	s.loadApprovals()
+	s.markOnline()
 }
 
 func (s *Session) startStream(c *client.Client, after int64) {
@@ -202,46 +203,6 @@ func (s *Session) startStream(c *client.Client, after int64) {
 			s.tryAlternateRoute(c, false)
 		})
 	})
-}
-
-func (s *Session) disconnect() {
-	if s.manager != nil {
-		s.openSettings()
-		s.setSettingsSection(i18n.T("environments"))
-		// The environments management view owns the forget flow: the
-		// Environments section of the settings lists every environment
-		// with a way to forget it.
-		return
-	}
-	// Files the user attached but never sent go with the connection.
-	pending := append([]proto.Attachment(nil), s.attachments...)
-	for _, queue := range s.queued {
-		for _, prompt := range queue {
-			pending = append(pending, prompt.Attachments...)
-		}
-	}
-	s.discardAttachments(pending)
-	s.mu.Lock()
-	if s.streamCancel != nil {
-		s.streamCancel()
-		s.streamCancel = nil
-	}
-	s.cli = nil
-	s.mu.Unlock()
-	s.store.RemoveItem("serverUrl")
-	s.store.RemoveItem("token")
-	s.connected = false
-	s.offline = false
-	s.transportBlocked = false
-	s.connectionRecovered = false
-	// TODO(view): dictation (speech recognition) is not available in MyGo yet.
-	s.queued = map[string][]queuedPrompt{}
-	s.queue = nil
-	s.attachments = nil
-	s.selected = ""
-	s.messages = nil
-	s.detail = proto.ThreadDetail{}
-	s.serverURL = ""
 }
 
 // reload fetches the environment snapshot again.
@@ -395,41 +356,18 @@ func (s *Session) attachSidePaths(uris []string) {
 
 // attachSideFiles uploads files for the side chat's next question.
 func (s *Session) attachSideFiles(files []pickedFile) {
-	c := s.client()
-	thread := s.sideChat
-	if c == nil || thread.ID == "" || len(files) == 0 {
+	threadID := s.sideChat.ID
+	if threadID == "" {
 		return
 	}
-	s.sideErr = ""
-	for _, f := range files {
-		f := f
-		go func() {
-			ctx, cancel := context.WithTimeout(s.lifetime, 60*time.Second)
-			defer cancel()
-			src, err := f.open()
-			if err != nil {
-				s.post(func() { s.sideErr = i18n.T("Could not read ") + f.Name + ": " + err.Error() })
-				return
-			}
-			attachment, uploadErr := c.Upload(ctx, f.Name, f.MIME, src)
-			_ = src.Close()
-			if f.Temporary && f.Path != "" {
-				_ = os.Remove(f.Path)
-			}
-			s.post(func() {
-				if uploadErr != nil {
-					s.sideErr = friendlyError(uploadErr)
-					return
-				}
-				if s.sideChat.ID == thread.ID {
-					s.sideAttachments = append(s.sideAttachments, attachment)
-					s.saveSideAttachmentDraft()
-					return
-				}
-				s.addAttachmentDraft(thread.ID, attachment)
-			})
-		}()
-	}
+	s.uploadFiles(files, &s.sideErr, func(attachment proto.Attachment) {
+		if s.sideChat.ID != threadID {
+			s.addAttachmentDraft(threadID, attachment)
+			return
+		}
+		s.sideAttachments = append(s.sideAttachments, attachment)
+		s.saveSideAttachmentDraft()
+	})
 }
 
 // removeSideAttachment drops a staged file from the side chat.
@@ -447,45 +385,7 @@ func (s *Session) removeSideAttachment(id string) {
 
 // saveSideAttachmentDraft stores the side chat's staged files.
 func (s *Session) saveSideAttachmentDraft() {
-	thread := s.sideChat
-	if thread.ID == "" {
-		return
-	}
-	drafts := s.attachmentDrafts
-	next := make(map[string][]proto.Attachment, len(drafts)+1)
-	for key, value := range drafts {
-		next[key] = value
-	}
-	if files := s.sideAttachments; len(files) > 0 {
-		next[thread.ID] = append([]proto.Attachment(nil), files...)
-	} else {
-		delete(next, thread.ID)
-	}
-	s.attachmentDrafts = next
-	if raw, err := json.Marshal(next); err == nil {
-		_ = s.store.SetItem("attachmentDrafts", string(raw))
-	}
-}
-
-// removeAttachmentDraft forgets a thread's staged files.
-func (s *Session) removeAttachmentDraft(threadID string) {
-	if threadID == "" {
-		return
-	}
-	drafts := s.attachmentDrafts
-	if _, ok := drafts[threadID]; !ok {
-		return
-	}
-	next := make(map[string][]proto.Attachment, len(drafts))
-	for key, value := range drafts {
-		if key != threadID {
-			next[key] = value
-		}
-	}
-	s.attachmentDrafts = next
-	if raw, err := json.Marshal(next); err == nil {
-		_ = s.store.SetItem("attachmentDrafts", string(raw))
-	}
+	s.saveAttachmentDraftFor(s.sideChat.ID, s.sideAttachments)
 }
 
 // setSideModel changes the side chat's model.
@@ -641,9 +541,7 @@ func (s *Session) addCustomModel() {
 	}
 	next[provider] = append(next[provider], proto.Model{ID: id, Name: name, Provider: provider, Custom: true})
 	s.customModels = next
-	if raw, err := json.Marshal(next); err == nil {
-		_ = s.store.SetItem("customModels", string(raw))
-	}
+	_ = storeJSON(s.store, "customModels", next)
 	s.showCustomModel = false
 }
 
@@ -667,9 +565,7 @@ func (s *Session) removeCustomModel(provider, id string) {
 		}
 	}
 	s.customModels = next
-	if raw, err := json.Marshal(next); err == nil {
-		_ = s.store.SetItem("customModels", string(raw))
-	}
+	_ = storeJSON(s.store, "customModels", next)
 }
 
 // refreshProviders re-probes the agent CLIs, after a sign-in for example.
@@ -724,7 +620,7 @@ func (s *Session) applyEvent(e proto.Event) {
 		}
 		s.upsertThread(t)
 		if s.selected == t.ID {
-			if s.manager == nil || s.manager.app == s {
+			if s.manager == nil || s.manager.active == s {
 				s.markSeen(t)
 			}
 			d := s.detail
@@ -959,9 +855,7 @@ func (s *Session) removeThread(id string) {
 			}
 		}
 		s.drafts = next
-		if raw, err := json.Marshal(next); err == nil {
-			_ = s.store.SetItem("drafts", string(raw))
-		}
+		_ = storeJSON(s.store, "drafts", next)
 	}
 	if pinned := s.pinned; pinned[id] {
 		next := map[string]bool{}
@@ -971,22 +865,9 @@ func (s *Session) removeThread(id string) {
 			}
 		}
 		s.pinned = next
-		if raw, err := json.Marshal(next); err == nil {
-			_ = s.store.SetItem("pinnedThreads", string(raw))
-		}
+		_ = storeJSON(s.store, "pinnedThreads", next)
 	}
-	if drafts := s.attachmentDrafts; len(drafts[id]) > 0 {
-		next := map[string][]proto.Attachment{}
-		for k, v := range drafts {
-			if k != id {
-				next[k] = v
-			}
-		}
-		s.attachmentDrafts = next
-		if raw, err := json.Marshal(next); err == nil {
-			_ = s.store.SetItem("attachmentDrafts", string(raw))
-		}
-	}
+	s.removeAttachmentDraft(id)
 }
 
 func (s *Session) applyMessage(m proto.Message) {

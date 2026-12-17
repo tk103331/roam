@@ -31,6 +31,12 @@ case "$target" in
   *) echo "unknown target: $target" >&2; exit 2 ;;
 esac
 
+version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' mygo.json)
+ldflags=
+if [ -n "$version" ]; then
+  ldflags="-X main.version=$version"
+fi
+
 mkdir -p "$resources"
 rm -f "$resources/roam-server" "$resources/roam-server.exe"
 rm -f "$resources/t3go" "$resources/t3go.exe" "$resources/t3go-server" "$resources/t3go-server.exe"
@@ -38,7 +44,7 @@ rm -f "$resources/t3go" "$resources/t3go.exe" "$resources/t3go-server" "$resourc
 # resources directory into every platform's app.
 if [ -n "$server_os" ]; then
   echo "building the environment server for $server_os/$server_arch"
-  GOOS=$server_os GOARCH=$server_arch CGO_ENABLED=0 go build -o "$resources/$server_name" ./cmd/roam
+  GOOS=$server_os GOARCH=$server_arch CGO_ENABLED=0 go build -ldflags "$ldflags" -o "$resources/$server_name" ./cmd/roam
   if [ "$server_os" = "darwin" ]; then
     # The package signs its bundle, so the server inside it carries its
     # own signature first.
@@ -59,29 +65,6 @@ case "$target" in
   linux_arm64) platform="linux/arm64" ;;
   linux_x64) platform="linux/amd64" ;;
 esac
-# macOS follows the platform's icon grid: a transparent margin around a
-# smaller rounded square (scripts/make-macos-icon.swift). Phones keep the
-# square icon, which their launchers mask themselves.
-icon=cmd/roam-app/assets/Icon.png
-macos_icon=cmd/roam-app/assets/Icon-macos.png
-icon_backup=
-restore_icon() {
-  if [ -n "$icon_backup" ]; then
-    cp "$icon_backup" "$icon"
-    rm -f "$icon_backup"
-    icon_backup=
-  fi
-}
-trap restore_icon EXIT INT TERM
-case "$target" in
-  macos_*)
-    if [ -f "$macos_icon" ]; then
-      icon_backup=$(mktemp "${TMPDIR:-/tmp}/roam-icon.XXXXXX")
-      cp "$icon" "$icon_backup"
-      cp "$macos_icon" "$icon"
-    fi
-    ;;
-esac
 # -upload publishes the installers and signed update manifests of an
 # installed app to the GitHub release of this version, as a draft that the
 # release workflow then publishes. Only desktop builds have installers and
@@ -94,5 +77,3 @@ fi
 # The Windows installer needs NSIS; the download page offers the
 # executable in a ZIP archive.
 go tool mygo build -platform "$platform" -o "$output" -skip-installer $upload
-restore_icon
-trap - EXIT INT TERM

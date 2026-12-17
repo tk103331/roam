@@ -12,7 +12,7 @@ import (
 // about. The old client showed it above every section that reads from
 // an environment.
 func (s *Session) settingsEnvironmentSelector(c *ui.Context) {
-	if s.manager == nil {
+	if s.manager == nil || len(s.manager.profiles) <= 1 {
 		return
 	}
 	t := c.Theme()
@@ -146,7 +146,7 @@ func (m *Manager) environmentCard(c *ui.Context, p client.EnvironmentProfile, na
 	if active {
 		border = t.Accent.Alpha(0.6)
 	}
-	ui.Column(c).FillWidth().Gap(8).Padding(10, 12).Radius(8).Border(1, border).Background(t.Surface).Children(func() {
+	ui.Column(c).FillWidth().Gap(8).Padding(12, 14).Radius(12).Border(1, border).Background(t.Surface).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Icon(c, lucide.Monitor()).FontSize(16).TextColor(t.TextMuted)
 			ui.Text(c, name).FontSize(13).FontWeight(600).TextColor(t.Text).Grow(1).MinWidth(0).SingleLine().Tooltip(name)

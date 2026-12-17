@@ -9,6 +9,8 @@
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/v1/health` | 健康检查，无需鉴权 |
+| `GET /api/auth/session` | 验证当前凭证，供桌面端复用本机服务时检查 |
+| `POST /api/auth/websocket-ticket` | 签发一次性 `wsTicket`，用于连接 `/ws`，设备撤销后失效 |
 | `GET /api/v1/state` | 项目、线程、provider、模型、设置的快照 |
 | `GET /api/v1/dirs?path=` | 列出连接主机上的目录（移动端新建项目用） |
 | `GET/POST /api/v1/projects` | 列出/注册项目 |

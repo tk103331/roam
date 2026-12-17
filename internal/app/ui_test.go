@@ -109,8 +109,8 @@ func startAppAt(t *testing.T, ts *httptest.Server, cfg config.Config, width, hei
 	if entries == nil {
 		entries = map[string]string{}
 	}
-	entries["serverUrl"] = ts.URL
-	entries["token"] = cfg.Token
+	entries["env:pending:serverUrl"] = ts.URL
+	entries["env:pending:token"] = cfg.Token
 	entries["environments:v1"] = ""
 	post := &testPost{}
 	store := memoryStorage(entries)

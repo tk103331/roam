@@ -1,0 +1,14 @@
+{
+  "mobile": {
+    "id": "roamqr",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "RoamQRPlugin",
+      "permissions": ["CAMERA"],
+      "dependencies": ["com.journeyapps:zxing-android-embedded:4.3.0"],
+      "application": [
+        "<activity android:name=\"dev.mygo.RoamScanActivity\" android:screenOrientation=\"fullSensor\" android:stateNotNeeded=\"true\" android:theme=\"@style/zxing_CaptureTheme\" android:windowSoftInputMode=\"stateAlwaysHidden\" />"
+      ]
+    }
+  }
+}

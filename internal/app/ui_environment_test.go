@@ -234,7 +234,6 @@ func TestUIEnvironmentRouteChangeVerifiesIdentity(t *testing.T) {
 	m.localID = ""
 	m.store.RemoveItem(localEnvironmentID)
 	profile := session.profile
-	profile.Legacy = false
 	m.update(profile)
 	session.drafts["thread"] = "keep this draft"
 	session.openSettings()

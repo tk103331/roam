@@ -111,8 +111,16 @@ func iconBtnSel(c *ui.Context, svg *ui.SVG, label string, selected bool, clicked
 	return b
 }
 
-// settingsSectionTitle heads a settings section.
+// settingsSectionTitle heads a settings section. On a phone the page's
+// navigation bar already names the section, so only its note remains,
+// except for Relay account whose title differs from the Account page.
 func settingsSectionTitle(c *ui.Context, title, note string) {
+	if compact(c) && title != i18n.T("Relay account") {
+		if note != "" {
+			ui.Text(c, note).FontSize(12.5).FixedLineHeight(18).TextColor(c.Theme().TextMuted)
+		}
+		return
+	}
 	ui.Column(c).Gap(3).Children(func() {
 		text(c, title, 15, c.Theme().Text, 600)
 		if note != "" {

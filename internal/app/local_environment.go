@@ -13,11 +13,6 @@ import (
 	"github.com/tk103331/roam/internal/config"
 )
 
-// localEnvironmentRemoved is a legacy marker from releases that allowed the
-// bundled environment to be forgotten. Startup clears it so that environment
-// is restored, but keeping the key lets that migration be tested directly.
-const localEnvironmentRemoved = "localEnvironmentRemoved"
-
 // localEnvironmentID names the environment server bundled with this client.
 // Persist it so the client can recognize this machine before the server
 // answers again.
@@ -130,9 +125,6 @@ func (m *Manager) useLocalEnvironment(srv *localServer) {
 	m.localErr = ""
 	localID := desc.ID
 	m.rememberLocalEnvironment(localID)
-	// This machine's bundled environment is permanent. Clear an old removal
-	// marker so clients that previously allowed forgetting recover it now.
-	m.store.RemoveItem(localEnvironmentRemoved)
 	profile := client.EnvironmentProfile{
 		ID:        localID,
 		Name:      desc.Name,
@@ -147,7 +139,6 @@ func (m *Manager) useLocalEnvironment(srv *localServer) {
 		}
 		profile.Alias = p.Alias
 		profile.Preference = p.Preference
-		profile.Legacy = p.Legacy
 		if p.Name != "" {
 			profile.Name = p.Name
 		}
@@ -156,48 +147,7 @@ func (m *Manager) useLocalEnvironment(srv *localServer) {
 	}
 	profile.Routes = applyLANRoute(profile.Routes, srv)
 	profile.Preference = "direct-only"
-	session := m.sessions[localID]
-	if session == nil {
-		session = m.newSession(profile)
-		m.sessions[localID] = session
-	} else {
-		session.profile = profile
-		session.connectProfile(profile)
-	}
-	// Show this machine only where nothing else is open yet: a saved
-	// environment the user was working in stays in front.
-	if m.app == nil || m.app.profile.ID == "" {
-		previous := m.app
-		m.current, m.app = localID, session
-		m.active = session
-		if previous != nil {
-			// TODO(view): the view layer owns closing a session's window;
-			// the old client disposed the replaced session's scope here.
-			previous.disposeEnvironmentSession()
-		}
-	}
-	if m.defaultID == "" {
-		m.defaultID = localID
-	}
-	// The list keeps this machine's own routes only: an address the
-	// server no longer answers on would fail on every connect.
-	profiles := m.profiles
-	next := make([]client.EnvironmentProfile, 0, len(profiles)+1)
-	inserted := false
-	for _, p := range profiles {
-		if p.ID != localID {
-			next = append(next, p)
-			continue
-		}
-		next = append(next, profile)
-		inserted = true
-	}
-	if !inserted {
-		next = append(next, profile)
-	}
-	m.profiles = next
-	_ = m.save()
-	session.refreshAccess()
+	m.installProfile(profile, true).refreshAccess()
 }
 
 // rememberLocalEnvironment records this machine's stable identity so the
@@ -236,22 +186,7 @@ func (m *Manager) isLocalEnvironment(id string) bool {
 			}
 		}
 	}
-	return looksLikeBundledLocalEnvironment(profile)
-}
-
-// looksLikeBundledLocalEnvironment migrates clients written before the
-// local identity was persisted. Legacy clients paired directly to the
-// bundled server have a single loopback-only profile.
-func looksLikeBundledLocalEnvironment(profile client.EnvironmentProfile) bool {
-	if profile.ID == "" || !profile.Legacy || profile.AccountServer != "" || len(profile.Routes) == 0 {
-		return false
-	}
-	for _, route := range profile.Routes {
-		if route.Kind != "direct" || !isLoopbackURL(route.URL) {
-			return false
-		}
-	}
-	return true
+	return false
 }
 
 // mergeLocalRoutes keeps the routes to this machine and replaces its

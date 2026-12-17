@@ -140,8 +140,10 @@ func (s *Server) handleConfigureRelayAccess(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if _, err := loadRelayCredentials(s.Config.Home); err == nil {
-		writeError(w, http.StatusConflict, "relay", "Relay is already configured for this environment")
-		return
+		if !in.Replace {
+			writeError(w, http.StatusConflict, "relay", "Relay is already configured for this environment")
+			return
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		writeError(w, http.StatusInternalServerError, "relay", "could not read relay configuration")
 		return

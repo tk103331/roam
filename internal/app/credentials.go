@@ -21,16 +21,16 @@ func credentialsDialog(c *ui.Context, s *Session) {
 			ui.Field(c, i18n.T("Token"), func() {
 				ui.TextInput(c, &s.credentialToken).
 					Placeholder(i18n.T("Paste the environment token")).Password().
-					Disabled(s.connecting).OnSubmit(s.updateCredentials)
+					MinHeight(controlMinHeight(c)).Disabled(s.connecting).OnSubmit(s.updateCredentials)
 			})
 			if s.credentialError != "" {
 				errorNote(c, s.credentialError)
 			}
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Cancel")).Clicked() {
+				if ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.closeCredentials()
 				}
-				save := ui.PrimaryButton(c, i18n.T("Save and reconnect"))
+				save := ui.PrimaryButton(c, i18n.T("Save and reconnect")).MinHeight(controlMinHeight(c))
 				if s.connecting {
 					save.Disabled(true)
 				}
@@ -50,13 +50,13 @@ func environmentAliasDialog(c *ui.Context, s *Session) {
 			text(c, i18n.T("Environment alias"), 16, t.Text, 600)
 			faint(c, i18n.T("Saved on this client. Leave blank to use the hostname."), 11.5)
 			ui.Field(c, i18n.T("Alias"), func() {
-				ui.TextInput(c, &s.aliasValue).Placeholder(i18n.T("Alias (blank uses hostname)"))
+				ui.TextInput(c, &s.aliasValue).Placeholder(i18n.T("Alias (blank uses hostname)")).MinHeight(controlMinHeight(c))
 			})
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Cancel")).Clicked() {
+				if ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.closeEnvironmentAlias()
 				}
-				ui.PrimaryButton(c, i18n.T("Save alias")).OnClick(func() {
+				ui.PrimaryButton(c, i18n.T("Save alias")).MinHeight(controlMinHeight(c)).OnClick(func() {
 					s.saveEnvironmentAlias()
 				})
 			})

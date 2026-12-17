@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -65,7 +66,7 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `roam %s - a coding agent environment
 
 Usage:
-  roam serve    [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--relay] [--connect-relay] [--no-agent] [--parent-pid PID]
+  roam serve    [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--relay] [--relay-only] [--connect-relay] [--no-agent] [--parent-pid PID]
   roam pair     [--home DIR] [--listen HOST:PORT] [--relay] [--device NAME]
   roam devices  [--home DIR] [list | add --label NAME | revoke ID]
   roam relay    --server URL --user-token-file FILE [--direct-url URL] [--home DIR]
@@ -83,6 +84,19 @@ without touching the environment token or the other devices.
 `, version)
 }
 
+// validateServe rejects flag combinations the server cannot honor.
+func validateServe(relayHub, relayOnly, connectRelay, noAuth bool) error {
+	switch {
+	case noAuth && (relayHub || connectRelay):
+		return errors.New("relay requires authentication")
+	case relayOnly && !relayHub:
+		return errors.New("--relay-only needs --relay")
+	case relayOnly && connectRelay:
+		return errors.New("--relay-only cannot connect to another relay")
+	}
+	return nil
+}
+
 func cmdServe(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	home := fs.String("home", "", "data directory (default $ROAM_HOME or ~/.roam)")
@@ -91,14 +105,15 @@ func cmdServe(args []string) int {
 	quiet := fs.Bool("quiet", false, "only log warnings")
 	web := fs.String("web", "", "directory of the built web client to serve at /")
 	relayHub := fs.Bool("relay", false, "enable authenticated environment relay on this server")
+	relayOnly := fs.Bool("relay-only", false, "serve only the relay, its accounts and the web directory; refuse environment operations")
 	connectRelay := fs.Bool("connect-relay", false, "connect this environment to its registered relay")
 	noAgent := fs.Bool("no-agent", false, "serve threads, files and the relay without running agent tasks")
 	parent := fs.Int("parent-pid", 0, "exit when this process exits (the desktop app passes its own)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *noAuth && (*relayHub || *connectRelay) {
-		fmt.Fprintln(os.Stderr, "roam: relay requires authentication")
+	if err := validateServe(*relayHub, *relayOnly, *connectRelay, *noAuth); err != nil {
+		fmt.Fprintf(os.Stderr, "roam: %v\n", err)
 		return 1
 	}
 	cfg, err := config.Load(*home, *listen, *noAuth)
@@ -108,7 +123,8 @@ func cmdServe(args []string) int {
 	}
 	cfg.Version = version
 	cfg.Relay = *relayHub
-	cfg.NoAgent = *noAgent
+	cfg.RelayOnly = *relayOnly
+	cfg.NoAgent = *noAgent || *relayOnly
 	cfg.ParentPID = *parent
 	if *web != "" {
 		dir, err := filepath.Abs(*web)
@@ -155,7 +171,9 @@ func cmdServe(args []string) int {
 		if cfg.WebDir != "" {
 			fmt.Printf("  web     http://%s/\n", ln.Addr())
 		}
-		if cfg.NoAgent {
+		if cfg.RelayOnly {
+			fmt.Println("  mode    relay only; environment operations are refused")
+		} else if cfg.NoAgent {
 			fmt.Println("  agent   disabled; this environment runs no agent tasks")
 		}
 		if !cfg.NoAuth {

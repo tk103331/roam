@@ -204,10 +204,6 @@ func (p *jsonlPeer) respond(id any, result any, rpcErr any) error {
 	return p.write(msg)
 }
 
-func (p *jsonlPeer) notify(method string, params any) error {
-	return p.write(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
-}
-
 func (p *jsonlPeer) close() {
 	_ = p.stdin.Close()
 	p.cancel()

@@ -241,6 +241,10 @@ type RelayAccessConfig struct {
 	AdminToken string `json:"adminToken,omitempty"` // legacy operator fallback
 	DirectURL  string `json:"directUrl,omitempty"`
 	AllowHTTP  bool   `json:"allowHttp,omitempty"`
+	// Replace re-registers an environment that already saved relay
+	// credentials, which is how a computer the account removed registers
+	// again. The relay still verifies that the caller owns the environment.
+	Replace bool `json:"replace,omitempty"`
 }
 
 // RelayAccountRequest signs up or signs in to a Relay account. Passwords are

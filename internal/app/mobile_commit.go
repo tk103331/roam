@@ -23,7 +23,7 @@ func (s *Session) mobileCommitSheet(c *ui.Context) {
 			if git == nil || !git.Repo {
 				faint(c, i18n.T("This thread is not in a Git repository."), 12)
 				dialogFooter(c, func() {
-					if ui.Button(c, i18n.T("Close")).Clicked() {
+					if ui.Button(c, i18n.T("Close")).MinHeight(controlMinHeight(c)).Clicked() {
 						s.mobileCommitOpen = false
 					}
 				})

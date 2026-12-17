@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -28,15 +29,11 @@ type Manager struct {
 	// every session it creates.
 	appearance clientAppearance
 
-	profiles []client.EnvironmentProfile
-	// revision counts profile changes, so a view can cheaply notice that
-	// the environment list changed.
-	revision    int
-	current     string
-	defaultID   string
-	adding      bool
-	migrating   bool
-	app         *Session
+	profiles  []client.EnvironmentProfile
+	current   string
+	defaultID string
+	adding    bool
+
 	sessions    map[string]*Session
 	active      *Session
 	pending     *Session
@@ -72,6 +69,7 @@ type Manager struct {
 	accountErr       string
 	accountSession   proto.RelayUserSession
 	accountEnvs      []client.RelayEnvironment
+	accountRemoveID  string
 	accountServer    string
 	accountEmail     string
 	accountPassword  string
@@ -130,45 +128,13 @@ func newManagerPost(win *mygo.Window, post func(func()), store appStorage) *Mana
 		if m.find(m.current).ID == "" {
 			m.current = ""
 		}
-	} else {
-		m.migrating = true
-		address, _ := m.store.GetItem("serverUrl")
-		token, _ := m.store.GetItem("token")
-		if p, err := client.PairingProfile(address, token); err == nil && address != "" {
-			p.Legacy = true
-			if p.ID == "" {
-				p.ID = client.LegacyEnvironmentID(p.Routes[len(p.Routes)-1].URL)
-			}
-			p.Name = p.Routes[len(p.Routes)-1].URL
-			m.profiles = []client.EnvironmentProfile{p}
-			m.current = p.ID
-		}
 	}
+
 	localID, _ := m.store.GetItem(localEnvironmentID)
 	localID = strings.TrimSpace(localID)
-	if localID == "" {
-		profiles := m.profiles
-		for _, profile := range profiles {
-			if profile.ID == m.current && looksLikeBundledLocalEnvironment(profile) {
-				localID = profile.ID
-				break
-			}
-		}
-		if localID == "" {
-			for _, profile := range profiles {
-				if looksLikeBundledLocalEnvironment(profile) {
-					localID = profile.ID
-					break
-				}
-			}
-		}
-	}
 	if localID != "" {
 		m.localID = localID
 		_ = m.store.SetItem(localEnvironmentID, localID)
-		if removed, _ := m.store.GetItem(localEnvironmentRemoved); removed == localID {
-			m.store.RemoveItem(localEnvironmentRemoved)
-		}
 		profiles := m.profiles
 		next := append([]client.EnvironmentProfile(nil), profiles...)
 		changed := false
@@ -196,11 +162,7 @@ func (m *Manager) find(id string) client.EnvironmentProfile {
 }
 
 func (m *Manager) save() error {
-	raw, err := json.Marshal(savedEnvironments{Version: 1, Active: m.current, Default: m.defaultID, Profiles: m.profiles})
-	if err != nil {
-		return err
-	}
-	return m.store.SetItem("environments:v1", string(raw))
+	return storeJSON(m.store, "environments:v1", savedEnvironments{Version: 1, Active: m.current, Default: m.defaultID, Profiles: m.profiles})
 }
 
 func (m *Manager) activate(id string) {
@@ -209,18 +171,17 @@ func (m *Manager) activate(id string) {
 		return
 	}
 	next := m.sessions[id]
-	if next == nil || next == m.app {
+	if next == nil || next == m.active {
 		return
 	}
-	if m.app != nil {
-		m.app.persistView()
-		next.sidebarQuery = m.app.sidebarQuery
-		next.showArchived = m.app.showArchived
-		next.sidebarOpen = m.app.sidebarOpen
-		next.sidebarWidth = m.app.sidebarWidth
+	if m.active != nil {
+		m.active.persistView()
+		next.sidebarQuery = m.active.sidebarQuery
+		next.showArchived = m.active.showArchived
+		next.sidebarOpen = m.active.sidebarOpen
+		next.sidebarWidth = m.active.sidebarWidth
 	}
-	m.current, m.app = id, next
-	m.active = next
+	m.current, m.active = id, next
 	_ = m.save()
 }
 
@@ -238,23 +199,22 @@ func (m *Manager) start() {
 	// address may no longer answer.
 	if config.Env("SERVER") != "" {
 		m.current = ""
-		m.app = m.newSession(client.EnvironmentProfile{})
+		m.active = m.newSession(client.EnvironmentProfile{})
 	} else {
-		m.app = m.sessions[m.current]
-		if m.app == nil {
+		m.active = m.sessions[m.current]
+		if m.active == nil {
 			for _, p := range m.profiles {
-				m.app, m.current = m.sessions[p.ID], p.ID
+				m.active, m.current = m.sessions[p.ID], p.ID
 				break
 			}
 		}
 	}
-	if m.app == nil {
-		m.app = m.newSession(client.EnvironmentProfile{})
+	if m.active == nil {
+		m.active = m.newSession(client.EnvironmentProfile{})
 	}
 	if m.defaultID == "" {
 		m.defaultID = m.current
 	}
-	m.active = m.app
 	// TODO(view): the view applies the client appearance every frame
 	// (themeFor); the old client's applyAppearance ran here.
 	// The desktop package ships an environment server: start it so the
@@ -279,12 +239,47 @@ func (m *Manager) closePending() {
 	m.pending = nil
 	m.pendingOpen = false
 	if pending != nil {
-		if m.sessions[pending.profile.ID] != pending && m.app != pending {
-			// TODO(view): the view layer owns closing a session's window;
-			// the old client disposed the session's scope here.
+		if m.sessions[pending.profile.ID] != pending && m.active != pending {
 			pending.disposeEnvironmentSession()
 		}
 	}
+}
+
+// installProfile connects a local or account-discovered environment. Only
+// replace the initial empty workspace, never an open conversation.
+func (m *Manager) installProfile(profile client.EnvironmentProfile, activate bool) *Session {
+	session := m.sessions[profile.ID]
+	if session == nil {
+		session = m.newSession(profile)
+		m.sessions[profile.ID] = session
+	} else {
+		session.profile = profile
+		session.connectProfile(profile)
+	}
+	profiles := append([]client.EnvironmentProfile(nil), m.profiles...)
+	replaced := false
+	for i := range profiles {
+		if profiles[i].ID == profile.ID {
+			profiles[i], replaced = profile, true
+			break
+		}
+	}
+	if !replaced {
+		profiles = append(profiles, profile)
+	}
+	m.profiles = profiles
+	if m.defaultID == "" {
+		m.defaultID = profile.ID
+	}
+	if activate && (m.active == nil || m.active.profile.ID == "") {
+		previous := m.active
+		m.active, m.current = session, profile.ID
+		if previous != nil {
+			previous.disposeEnvironmentSession()
+		}
+	}
+	_ = m.save()
+	return session
 }
 
 func (m *Manager) register(s *Session, previous string) {
@@ -292,26 +287,22 @@ func (m *Manager) register(s *Session, previous string) {
 		delete(m.sessions, previous)
 	}
 	m.sessions[s.profile.ID] = s
-	if m.app == s {
+	if m.active == s {
 		m.current = s.profile.ID
 	}
 	if m.pending == s {
 		// Keep the current conversation visible after adding an environment.
 		m.pending = nil
 		m.pendingOpen = false
-		if m.app == nil || (m.app.profile.ID == "" && !m.app.connected) {
-			previousApp := m.app
-			m.app, m.current = s, s.profile.ID
-			m.active = s
+		if m.active == nil || (m.active.profile.ID == "" && !m.active.connected) {
+			previousApp := m.active
+			m.active, m.current = s, s.profile.ID
 			if previousApp != nil {
-				// TODO(view): the view layer owns closing a session's window;
-				// the old client disposed the replaced session's scope here.
 				previousApp.disposeEnvironmentSession()
 			}
 		}
 	}
 	_ = m.save()
-	m.revision++
 }
 
 func (m *Manager) remember(p client.EnvironmentProfile, previous string, keepSavedRoutes bool) error {
@@ -338,7 +329,6 @@ func (m *Manager) remember(p client.EnvironmentProfile, previous string, keepSav
 					}
 				}
 			}
-			p.Legacy = p.Legacy || old.Legacy
 		}
 	}
 	var next []client.EnvironmentProfile
@@ -363,17 +353,12 @@ func (m *Manager) remember(p client.EnvironmentProfile, previous string, keepSav
 	if defaultID == "" || defaultID == previous {
 		defaultID = p.ID
 	}
-	raw, err := json.Marshal(savedEnvironments{Version: 1, Active: current, Default: defaultID, Profiles: next})
-	if err != nil {
-		return err
-	}
-	if err := m.store.SetItem("environments:v1", string(raw)); err != nil {
+	if err := storeJSON(m.store, "environments:v1", savedEnvironments{Version: 1, Active: current, Default: defaultID, Profiles: next}); err != nil {
 		return err
 	}
 	m.current, m.defaultID = current, defaultID
 	m.profiles = next
 	m.adding = false
-	m.migrating = false
 	return nil
 }
 
@@ -395,7 +380,7 @@ func (m *Manager) forget(id string) {
 			break
 		}
 	}
-	storage := environmentStorage{base: m.store, id: profile.ID, legacy: profile.Legacy}
+	storage := environmentStorage{base: m.store, id: profile.ID}
 	storage.RemoveItem("token")
 	storage.RemoveItem("serverUrl")
 	if m.defaultID == id {
@@ -405,20 +390,18 @@ func (m *Manager) forget(id string) {
 		}
 	}
 	if m.current == id {
-		m.app = nil
+		m.active = nil
 		if m.defaultID != "" {
 			m.activate(m.defaultID)
 		}
-		if m.app == nil {
+		if m.active == nil {
 			m.current = ""
 			m.adding = true
-			m.app = m.newSession(client.EnvironmentProfile{})
+			m.active = m.newSession(client.EnvironmentProfile{})
 			m.adding = false
-			m.active = m.app
 		}
 	}
 	_ = m.save()
-	m.revision++
 }
 
 func (m *Manager) update(profile client.EnvironmentProfile) {
@@ -478,28 +461,26 @@ func (s *Session) saveEnvironmentSession() {
 
 func (s *Session) adoptEnvironment(p client.EnvironmentProfile, c *client.Client, st proto.State, keepSavedRoutes bool) error {
 	old := s.profile.ID
-	if st.EnvironmentID != "" {
-		p.ID, p.PublicKey = st.EnvironmentID, st.IdentityKey
-	} else if p.ID == "" {
-		p.ID = client.LegacyEnvironmentID(c.BaseURL)
+	if st.EnvironmentID == "" {
+		return errors.New("the environment did not report an identity")
 	}
+	p.ID, p.PublicKey = st.EnvironmentID, st.IdentityKey
 	p.Name = st.Name
 	p.Hostname = strings.TrimSpace(st.Hostname)
 	p.System = st.System
 	if p.Name == "" {
 		p.Name = c.BaseURL
 	}
-	p.Legacy = p.Legacy || s.profile.Legacy
 	if s.manager != nil {
 		if err := s.manager.remember(p, old, keepSavedRoutes); err != nil {
 			return err
 		}
 		p = s.manager.find(p.ID)
-		newStore := environmentStorage{base: s.manager.store, id: p.ID, legacy: p.Legacy}
+		newStore := environmentStorage{base: s.manager.store, id: p.ID}
 		// Copy only this session's execution-specific values when adopting
 		// a stable identity; do not import another environment's global data.
 		if old != p.ID {
-			for _, key := range []string{"customModels", "attachmentDrafts", "drafts", "pinnedThreads", "sidebarCollapsed", "selectedThread", "pendingMessages", "editorChoice"} {
+			for _, key := range migrationKeys {
 				if value, ok := s.store.GetItem(key); ok {
 					if _, exists := newStore.base.GetItem(newStore.key(key)); !exists {
 						if err := newStore.SetItem(key, value); err != nil {
@@ -514,7 +495,7 @@ func (s *Session) adoptEnvironment(p client.EnvironmentProfile, c *client.Client
 		if old != p.ID {
 			s.restoreEnvironmentData()
 			if scratch, ok := previousStore.(environmentStorage); ok && scratch.id == "pending" {
-				for _, key := range []string{"customModels", "attachmentDrafts", "drafts", "pinnedThreads", "sidebarCollapsed", "selectedThread", "pendingMessages", "editorChoice"} {
+				for _, key := range migrationKeys {
 					scratch.base.RemoveItem(scratch.key(key))
 				}
 			}
@@ -574,15 +555,8 @@ func (s *Session) tryAlternateRoute(failed *client.Client, preferDirect bool) {
 			s.serverURL = next.BaseURL
 			_ = s.store.SetItem("serverUrl", next.BaseURL)
 			s.applyState(st)
-			s.eventSeq = st.Seq
-			selected := s.selected
-			if selected != "" {
-				s.loadDetail(selected)
-			}
-			s.startStream(next, st.Seq)
-			s.loadApprovals()
 			// terminalHTML observes serverURL and reattaches the same session.
-			s.markOnline()
+			s.restartStreams(next, st.Seq, true)
 		})
 	}()
 }
@@ -609,11 +583,7 @@ func (s *Session) persistPendingMessages() error {
 	for thread, prompt := range s.inflight {
 		pending[thread] = append([]queuedPrompt{prompt}, pending[thread]...)
 	}
-	raw, err := json.Marshal(pending)
-	if err != nil {
-		return err
-	}
-	return s.store.SetItem("pendingMessages", string(raw))
+	return storeJSON(s.store, "pendingMessages", pending)
 }
 
 func (s *Session) resyncEnvironment(c *client.Client) {
@@ -647,12 +617,7 @@ func (s *Session) resyncEnvironment(c *client.Client) {
 				return
 			}
 			s.applyState(st)
-			s.eventSeq = st.Seq
-			if id := s.selected; id != "" {
-				s.loadDetail(id)
-			}
-			s.startStream(c, st.Seq)
-			s.markOnline()
+			s.restartStreams(c, st.Seq, true)
 		})
 	}()
 }

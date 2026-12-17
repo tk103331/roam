@@ -25,11 +25,13 @@ func (s *Session) settingsAccount(c *ui.Context) {
 func relayAccountView(c *ui.Context, m *Manager) {
 	ui.Column(c).FillWidth().Gap(12).Children(func() {
 		if m.accountSessionValid() {
-			aboutRow(c, i18n.T("Email"), m.accountSession.User.Email)
-			if m.accountSession.User.Name != "" {
-				aboutRow(c, i18n.T("Display name"), m.accountSession.User.Name)
-			}
-			aboutRow(c, i18n.T("Relay server URL"), m.accountServer)
+			aboutCard(c, 12, func() {
+				aboutRow(c, i18n.T("Email"), m.accountSession.User.Email)
+				if m.accountSession.User.Name != "" {
+					aboutRow(c, i18n.T("Display name"), m.accountSession.User.Name)
+				}
+				aboutRow(c, i18n.T("Relay server URL"), m.accountServer)
+			})
 			text(c, i18n.T("Discovered environments"), 13, c.Theme().Text, 600)
 			if len(m.accountEnvs) == 0 {
 				faint(c, i18n.T("No environments found"), 12)
@@ -42,9 +44,9 @@ func relayAccountView(c *ui.Context, m *Manager) {
 				errorNote(c, m.accountErr)
 			}
 			ui.Row(c).Wrap().Gap(8).Children(func() {
-				ui.Button(c, i18n.T("Refresh")).Disabled(m.accountBusy).
+				ui.Button(c, i18n.T("Refresh")).MinHeight(controlMinHeight(c)).Disabled(m.accountBusy).
 					OnClick(func() { m.refreshRelayAccount(false) })
-				ui.Button(c, i18n.T("Sign out")).Disabled(m.accountBusy).OnClick(m.signOutRelayAccount)
+				ui.Button(c, i18n.T("Sign out")).MinHeight(controlMinHeight(c)).Disabled(m.accountBusy).OnClick(m.signOutRelayAccount)
 			})
 			if m.accountBusy {
 				ui.Spinner(c).Label(i18n.T("Loading environments"))
@@ -66,17 +68,17 @@ func relayAccountView(c *ui.Context, m *Manager) {
 			}
 		})
 		ui.Field(c, i18n.T("Relay server URL"), func() {
-			ui.TextInput(c, &m.accountServer).Placeholder("https://relay.example.com").Disabled(m.accountBusy)
+			ui.TextInput(c, &m.accountServer).Placeholder("https://relay.example.com").MinHeight(controlMinHeight(c)).Disabled(m.accountBusy)
 		})
 		ui.Field(c, i18n.T("Email"), func() {
-			ui.TextInput(c, &m.accountEmail).Placeholder("you@example.com").Disabled(m.accountBusy)
+			ui.TextInput(c, &m.accountEmail).Placeholder("you@example.com").MinHeight(controlMinHeight(c)).Disabled(m.accountBusy)
 		})
 		ui.Field(c, i18n.T("Password"), func() {
-			ui.TextInput(c, &m.accountPassword).Password().Disabled(m.accountBusy)
+			ui.TextInput(c, &m.accountPassword).Password().MinHeight(controlMinHeight(c)).Disabled(m.accountBusy)
 		})
 		if m.accountMode == "register" {
 			ui.Field(c, i18n.T("Display name"), func() {
-				ui.TextInput(c, &m.accountName).Placeholder(i18n.T("Optional display name")).Disabled(m.accountBusy)
+				ui.TextInput(c, &m.accountName).Placeholder(i18n.T("Optional display name")).MinHeight(controlMinHeight(c)).Disabled(m.accountBusy)
 			})
 		}
 		ui.Checkbox(c, &m.accountAllowHTTP, i18n.T("Allow insecure HTTP")).Disabled(m.accountBusy)
@@ -87,7 +89,7 @@ func relayAccountView(c *ui.Context, m *Manager) {
 		if m.accountMode == "register" {
 			label = i18n.T("Create account")
 		}
-		ui.PrimaryButton(c, label).Disabled(m.accountBusy).OnClick(m.signInRelayAccount)
+		ui.PrimaryButton(c, label).MinHeight(controlMinHeight(c)).Disabled(m.accountBusy).OnClick(m.signInRelayAccount)
 		if m.accountBusy {
 			ui.Spinner(c).Label(i18n.T("Signing in and discovering environments"))
 		}
@@ -172,10 +174,25 @@ func accountEnvironmentCard(c *ui.Context, m *Manager, environment client.RelayE
 		if session != nil && !session.settingsConnectionReady() {
 			label = i18n.T("Reconnect")
 		}
-		ui.Button(c, label).Label(i18n.T("Open environment") + " " + name).
-			Disabled(session == nil || session.connecting).OnClick(func() {
-			m.openAccountEnvironment(environment.EnvironmentID)
+		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Button(c, label).Label(i18n.T("Open environment") + " " + name).
+				MinHeight(controlMinHeight(c)).Disabled(session == nil || session.connecting).OnClick(func() {
+				m.openAccountEnvironment(environment.EnvironmentID)
+			})
+			iconBtn(c, lucide.Trash(), i18n.T("Remove environment")+" "+name, func() {
+				m.accountRemoveID = environment.EnvironmentID
+			})
 		})
+		if m.accountRemoveID == environment.EnvironmentID {
+			faint(c, i18n.T("The account will no longer find this computer over Relay until it registers again. Its projects, threads and this device's direct access stay as they are."), 11)
+			ui.Row(c).Wrap().Gap(8).Children(func() {
+				ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).OnClick(func() { m.accountRemoveID = "" })
+				ui.PrimaryButton(c, i18n.T("Remove")).MinHeight(controlMinHeight(c)).Disabled(m.accountBusy).OnClick(func() {
+					m.accountRemoveID = ""
+					m.removeAccountEnvironment(environment.EnvironmentID)
+				})
+			})
+		}
 	})
 }
 

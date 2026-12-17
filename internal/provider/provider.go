@@ -68,9 +68,7 @@ var ErrNotInstalled = errors.New("provider is not installed")
 // Registry holds the supported providers and caches their snapshots.
 type Registry struct {
 	providers  []Provider
-	builtinIDs map[string]bool
 	configured map[string]Provider
-	home       string
 	mu         sync.Mutex
 	cache      []proto.Provider
 	cachedAt   time.Time
@@ -79,13 +77,8 @@ type Registry struct {
 // NewRegistry returns the built-in providers.
 func NewRegistry() *Registry {
 	builtins := []Provider{&Claude{}, &Codex{}, &OpenCode{}}
-	ids := make(map[string]bool, len(builtins))
-	for _, p := range builtins {
-		ids[p.ID()] = true
-	}
 	return &Registry{
 		providers:  append([]Provider(nil), builtins...),
-		builtinIDs: ids,
 		configured: map[string]Provider{},
 	}
 }
@@ -120,7 +113,6 @@ func (r *Registry) Configure(settings proto.Settings, home string) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.home = home
 	providers := make([]Provider, 0, len(r.providers)+len(next))
 	for _, p := range r.providers {
 		if _, replaced := r.configured[p.ID()]; !replaced {

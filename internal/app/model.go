@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,10 +18,6 @@ import (
 
 	"github.com/tk103331/roam/internal/config"
 )
-
-func settingsEqual(a, b proto.Settings) bool {
-	return reflect.DeepEqual(a, b)
-}
 
 // Session is one environment's client: its connection, the environment's
 // snapshot and the selected thread's transcript. Every field is read and
@@ -61,7 +56,6 @@ type Session struct {
 	aliasValue           string
 	connectionRecovered  bool
 	recoveryNoticeCancel func() bool
-	appliedAccent        string
 
 	// connection
 	serverURL        string
@@ -124,7 +118,6 @@ type Session struct {
 
 	// message search
 	searchHits  []proto.MessageHit
-	searchBusy  bool
 	searchErr   string
 	searchSeq   int
 	searchTimer func() bool
@@ -164,7 +157,6 @@ type Session struct {
 	messages         []proto.Message
 	running          bool
 	draft            string
-	queue            []queuedPrompt
 	queued           map[string][]queuedPrompt
 	attachments      []proto.Attachment
 	attachmentDrafts map[string][]proto.Attachment
@@ -202,7 +194,6 @@ type Session struct {
 	newThreadVisited      map[*Session]bool
 	showDiff              bool
 	updates               updateState
-	mobileDiffMode        string
 	mobileCommitOpen      bool
 	mobileCommitNewBranch bool
 	mobileCommitFiles     []string
@@ -224,7 +215,6 @@ type Session struct {
 	prViewBusy            bool
 	prDeleteBranch        bool
 	prNote                string
-	showBranch            bool
 	showBranches          bool
 	// The conversation's menus keep their open state here, not in the
 	// view tree: a message arriving or a connection changing rebuilds
@@ -321,8 +311,6 @@ type Session struct {
 	browserURL      string
 	browserInput    string
 	browserNote     string
-	browserBack     bool
-	browserNext     bool
 	browserWeb      *mygo.WebView
 
 	terminalSession proto.TerminalSession
@@ -332,7 +320,6 @@ type Session struct {
 	terminalHub     *terminalHub
 
 	// draftSave etc. keep values the view asks for between frames.
-	lastThreadProject string
 
 	mu           sync.Mutex
 	cli          *client.Client
@@ -353,13 +340,12 @@ type Session struct {
 
 	// Dialog state the views own: which confirmations are open, what the
 	// palette searches, and the file the diff dialog shows.
-	renameOpen     bool
-	deleteOpen     bool
-	editOpen       bool
-	paletteQuery   string
-	diffFileIndex  int
-	editMessageKey string
-	deviceShot     string
+	renameOpen    bool
+	deleteOpen    bool
+	editOpen      bool
+	paletteQuery  string
+	diffFileIndex int
+	deviceShot    string
 	// deviceBitmapCache is the decoded screenshot, made once per shot.
 	deviceBitmapCache *ui.Bitmap
 	deviceBitmapKey   string
@@ -380,8 +366,6 @@ type Session struct {
 	// the reader chose.
 	graphQuery    string
 	graphSelected string
-	// diffStateIndex is the file the inline diff viewer shows.
-	diffStateIndex int
 	// fileTab backs a file opened from the Files tree in its own tab.
 	fileTabPath string
 	fileTab     proto.WorkspaceFile
@@ -419,14 +403,11 @@ func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile c
 	}
 	var storage appStorage = shared
 	if manager != nil {
-		if manager.migrating && !manager.adding && len(manager.profiles) == 0 {
-			profile.Legacy = true
-		}
 		id := profile.ID
 		if id == "" {
 			id = "pending"
 		}
-		storage = environmentStorage{base: manager.store, id: id, legacy: profile.Legacy}
+		storage = environmentStorage{base: manager.store, id: id}
 	}
 	s := &Session{
 		post:           post,
@@ -448,7 +429,6 @@ func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile c
 		mobileUsageMetric: "cost",
 		mobileUsageDays:   30,
 		mobilePRState:     "OPEN",
-		mobileDiffMode:    "review",
 		settingsSection:   "general",
 		settingsEnv:       profile.ID,
 		newThreadEnv:      profile.ID,
@@ -540,7 +520,7 @@ func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile c
 			s.connectProfile(profile)
 		}
 	} else if manager == nil || !manager.adding {
-		if url != "" {
+		if autoConnect(url, token, pageOrigin()) {
 			s.connect(url, token)
 		}
 	} else {
@@ -554,6 +534,18 @@ func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile c
 // environment session's requests run under. The window's close cancels
 // the sessions themselves.
 var managerLifetime = context.Background()
+
+// autoConnect reports whether a starting session dials the address it
+// found by itself. The web client knows the environment's address because
+// it is served by it, but not that environment's token. Dialing without a
+// token only shows an authorization error before the person has a chance
+// to paste a pairing link, so it waits for one.
+func autoConnect(url, token, origin string) bool {
+	if url == "" {
+		return false
+	}
+	return token != "" || origin == ""
+}
 
 // connect accepts an explicit address or a paired list of routes.
 // connectProfile connects to one saved profile.

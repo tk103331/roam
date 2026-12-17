@@ -120,13 +120,13 @@ func approvalDialog(c *ui.Context, s *Session) {
 				faint(c, i18n.T("%d more waiting", len(s.approvals)-1), 11.5)
 			}
 			dialogFooter(c, func() {
-				if ui.Button(c, "").Label(i18n.T("Deny")).Children(func() {
+				if ui.Button(c, "").Label(i18n.T("Deny")).MinHeight(controlMinHeight(c)).Children(func() {
 					ui.Icon(c, lucide.X()).FontSize(15)
 					ui.Text(c, i18n.T("Deny"))
 				}).Clicked() {
 					s.resolveApproval(request.ID, false, i18n.T("Denied by the person running Roam."))
 				}
-				if ui.PrimaryButton(c, "").Label(i18n.T("Allow")).Children(func() {
+				if ui.PrimaryButton(c, "").Label(i18n.T("Allow")).MinHeight(controlMinHeight(c)).Children(func() {
 					ui.Icon(c, lucide.Check()).FontSize(15)
 					ui.Text(c, i18n.T("Allow"))
 				}).Clicked() {
@@ -147,16 +147,16 @@ func renameDeleteDialogs(c *ui.Context, s *Session) {
 			dialogPanel(c, 380).Children(func() {
 				text(c, i18n.T("Rename"), 16, t.Text, 600)
 				ui.Field(c, i18n.T("Name"), func() {
-					ui.TextInput(c, &s.renameName).AutoFocus()
+					ui.TextInput(c, &s.renameName).MinHeight(controlMinHeight(c)).AutoFocus()
 				})
 				if s.connErr != "" {
 					errorNote(c, s.connErr)
 				}
 				dialogFooter(c, func() {
-					if ui.Button(c, i18n.T("Cancel")).Clicked() {
+					if ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Clicked() {
 						s.cancelRename()
 					}
-					ui.PrimaryButton(c, i18n.T("Rename")).OnClick(s.confirmRename)
+					ui.PrimaryButton(c, i18n.T("Rename")).MinHeight(controlMinHeight(c)).OnClick(s.confirmRename)
 				})
 			})
 		})
@@ -169,10 +169,10 @@ func renameDeleteDialogs(c *ui.Context, s *Session) {
 				ui.Text(c, i18n.T("Delete %s? This cannot be undone.", s.pendingDelete.Name)).
 					FontSize(12.5).TextColor(t.TextMuted)
 				dialogFooter(c, func() {
-					if ui.Button(c, i18n.T("Cancel")).Clicked() {
+					if ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Clicked() {
 						s.cancelDelete()
 					}
-					if ui.Button(c, "").Label(i18n.T("Delete")).Children(func() {
+					if ui.Button(c, "").Label(i18n.T("Delete")).MinHeight(controlMinHeight(c)).Children(func() {
 						ui.Icon(c, lucide.Trash()).FontSize(15).TextColor(t.Danger)
 						ui.Text(c, i18n.T("Delete")).TextColor(t.Danger)
 					}).Clicked() {
@@ -289,7 +289,7 @@ func paletteDialog(c *ui.Context, s *Session) {
 				}
 			}
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Close")).Clicked() {
+				if ui.Button(c, i18n.T("Close")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.showPalette = false
 				}
 			})
@@ -322,12 +322,12 @@ func branchesDialog(c *ui.Context, s *Session) {
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Field(c, i18n.T("New branch"), func() {
-					ui.TextInput(c, &s.branchName).Placeholder(i18n.T("name-from-the-title"))
+					ui.TextInput(c, &s.branchName).Placeholder(i18n.T("name-from-the-title")).MinHeight(controlMinHeight(c))
 				}).Grow(1)
-				ui.Button(c, i18n.T("Create")).OnClick(func() { s.createBranch() })
+				ui.Button(c, i18n.T("Create")).MinHeight(controlMinHeight(c)).OnClick(func() { s.createBranch() })
 			})
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Close")).Clicked() {
+				if ui.Button(c, i18n.T("Close")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.showBranches = false
 				}
 			})
@@ -348,11 +348,11 @@ func runsDialog(c *ui.Context, s *Session) {
 						ui.Icon(c, lucide.Clock()).FontSize(13).TextColor(t.TextMuted)
 						ui.Text(c, run.StartedAt.Local().Format("Jan 2 15:04")).FontSize(12).TextColor(t.Text).SingleLine()
 						ui.Text(c, runModelLabel(run)).FontSize(11).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
-						ui.Button(c, i18n.T("Diff")).OnClick(func() {
+						ui.Button(c, i18n.T("Diff")).MinHeight(controlMinHeight(c)).OnClick(func() {
 							s.showRuns = false
 							s.openRunDiff(run.ID)
 						})
-						ui.Button(c, i18n.T("Restore")).OnClick(func() {
+						ui.Button(c, i18n.T("Restore")).MinHeight(controlMinHeight(c)).OnClick(func() {
 							s.pendingRestore = run.ID
 							s.showRestore = true
 						})
@@ -363,7 +363,7 @@ func runsDialog(c *ui.Context, s *Session) {
 				}
 			})
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Close")).Clicked() {
+				if ui.Button(c, i18n.T("Close")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.showRuns = false
 				}
 			})
@@ -390,14 +390,13 @@ func diffDialog(c *ui.Context, s *Session) {
 				title = i18n.T("Changes")
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				text(c, title, 16, t.Text, 600).SingleLine().MaxWidth(520)
-				ui.Spacer(c)
+				text(c, title, 16, t.Text, 600).SingleLine().Grow(1).MinWidth(0)
 				s.diffLayoutChoice(c)
 				if s.diffDiscard != "" {
 					path := s.diffDiscard
 					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 						faint(c, i18n.T("Discard changes to ")+path+"?", 11.5)
-						ui.Button(c, "").Label(i18n.T("Discard")).Children(func() {
+						ui.Button(c, "").Label(i18n.T("Discard")).MinHeight(controlMinHeight(c)).Children(func() {
 							ui.Icon(c, lucide.Undo()).FontSize(15)
 							ui.Text(c, i18n.T("Discard"))
 						}).OnClick(func() {
@@ -406,11 +405,7 @@ func diffDialog(c *ui.Context, s *Session) {
 						})
 					})
 				}
-				if ui.Button(c, "").Label("").Label(i18n.T("Close diff")).Children(func() {
-					ui.Icon(c, lucide.X()).FontSize(15)
-				}).Tooltip(i18n.T("Close diff")).Clicked() {
-					s.showDiff = false
-				}
+				iconBtn(c, lucide.X(), i18n.T("Close diff"), func() { s.showDiff = false }).Shrink(0)
 			})
 			if strings.Contains(s.diffText, i18n.T("Loading diff…")) {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -418,7 +413,12 @@ func diffDialog(c *ui.Context, s *Session) {
 					faint(c, i18n.T("Loading diff…"), 12)
 				})
 			}
-			ui.Box(c).Height(420).FillWidth().Children(func() {
+			height := float32(420)
+			if compact(c) {
+				_, screenH := c.Size()
+				height = max(float32(240), min(360, screenH*0.4))
+			}
+			ui.Box(c).Height(height).FillWidth().Children(func() {
 				s.diffViewer(c)
 			})
 			s.gitControls(c)
@@ -541,10 +541,10 @@ func editMessageDialog(c *ui.Context, s *Session) {
 			text(c, i18n.T("Edit message"), 16, t.Text, 600)
 			ui.TextArea(c, &s.editDraft).Lines(3, 10)
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Cancel")).Clicked() {
+				if ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.cancelEditMessage()
 				}
-				ui.PrimaryButton(c, i18n.T("Save and rerun")).OnClick(s.confirmEditMessage)
+				ui.PrimaryButton(c, i18n.T("Save and rerun")).MinHeight(controlMinHeight(c)).OnClick(s.confirmEditMessage)
 			})
 		})
 	})
@@ -564,15 +564,15 @@ func promptArgsDialog(c *ui.Context, s *Session) {
 				def := def
 				index := i
 				ui.Field(c, def.Name, func() {
-					ui.TextInput(c, &values.Values[index]).Placeholder(def.Description)
+					ui.TextInput(c, &values.Values[index]).Placeholder(def.Description).MinHeight(controlMinHeight(c))
 				})
 			}
 			s.promptArgValues = values
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Cancel")).Clicked() {
+				if ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.showPromptArgs = false
 				}
-				ui.PrimaryButton(c, i18n.T("Run")).OnClick(s.submitPromptArgs)
+				ui.PrimaryButton(c, i18n.T("Run")).MinHeight(controlMinHeight(c)).OnClick(s.submitPromptArgs)
 			})
 		})
 	})
@@ -586,22 +586,22 @@ func customModelDialog(c *ui.Context, s *Session) {
 		dialogPanel(c, 440).Children(func() {
 			text(c, i18n.T("Custom model"), 16, t.Text, 600)
 			ui.Field(c, i18n.T("Provider"), func() {
-				ui.TextInput(c, &s.customModelProvider).Placeholder("claude")
+				ui.TextInput(c, &s.customModelProvider).Placeholder("claude").MinHeight(controlMinHeight(c))
 			})
 			ui.Field(c, i18n.T("Model id"), func() {
-				ui.TextInput(c, &s.customModelID).Placeholder("model-id")
+				ui.TextInput(c, &s.customModelID).Placeholder("model-id").MinHeight(controlMinHeight(c))
 			})
 			ui.Field(c, i18n.T("Display name"), func() {
-				ui.TextInput(c, &s.customModelName)
+				ui.TextInput(c, &s.customModelName).MinHeight(controlMinHeight(c))
 			})
 			if s.customModelErr != "" {
 				errorNote(c, s.customModelErr)
 			}
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Cancel")).Clicked() {
+				if ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.showCustomModel = false
 				}
-				ui.PrimaryButton(c, i18n.T("Add model")).OnClick(s.addCustomModel)
+				ui.PrimaryButton(c, i18n.T("Add model")).MinHeight(controlMinHeight(c)).OnClick(s.addCustomModel)
 			})
 		})
 	})
@@ -704,16 +704,16 @@ func (s *Session) newDirForm(c *ui.Context) {
 	}
 	ui.Column(c).Gap(6).Children(func() {
 		ui.Field(c, i18n.T("Folder name"), func() {
-			ui.TextInput(c, &s.newDirName).Placeholder(i18n.T("Folder name"))
+			ui.TextInput(c, &s.newDirName).Placeholder(i18n.T("Folder name")).MinHeight(controlMinHeight(c))
 		})
 		if s.newDirErr != "" {
 			errorNote(c, s.newDirErr)
 		}
 		ui.Row(c).Gap(8).Children(func() {
-			if ui.Button(c, i18n.T("Cancel")).Clicked() {
+			if ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Clicked() {
 				s.closeNewDir()
 			}
-			create := ui.PrimaryButton(c, i18n.T("Create folder"))
+			create := ui.PrimaryButton(c, i18n.T("Create folder")).MinHeight(controlMinHeight(c))
 			if s.newDirBusy {
 				create.Disabled(true)
 			}
@@ -748,7 +748,7 @@ func devicesDialog(c *ui.Context, s *Session) {
 						if device.State == "booted" {
 							faint(c, i18n.T("Running"), 11)
 						} else {
-							ui.Button(c, i18n.T("Boot")).OnClick(func() { s.bootDevice(device.ID) })
+							ui.Button(c, i18n.T("Boot")).MinHeight(controlMinHeight(c)).OnClick(func() { s.bootDevice(device.ID) })
 						}
 					})
 				}
@@ -762,7 +762,7 @@ func devicesDialog(c *ui.Context, s *Session) {
 				})
 			}
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Close")).Clicked() {
+				if ui.Button(c, i18n.T("Close")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.showDevices = false
 				}
 			})
@@ -805,11 +805,11 @@ func restoreDialog(c *ui.Context, s *Session) {
 			ui.Text(c, i18n.T("The tracked files go back to how this run's checkpoint left them. The current files are backed up first.")).
 				FontSize(12.5).TextColor(t.TextMuted)
 			dialogFooter(c, func() {
-				if ui.Button(c, i18n.T("Cancel")).Clicked() {
+				if ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Clicked() {
 					s.showRestore = false
 					s.pendingRestore = ""
 				}
-				ui.PrimaryButton(c, i18n.T("Restore")).OnClick(func() {
+				ui.PrimaryButton(c, i18n.T("Restore")).MinHeight(controlMinHeight(c)).OnClick(func() {
 					s.restoreRun()
 					s.showRestore = false
 				})
@@ -942,9 +942,10 @@ func (s *Session) settingsGeneral(c *ui.Context) {
 	ui.Column(c).Gap(12).Children(func() {
 		settingsSectionTitle(c, i18n.T("General"), i18n.T("The environment's name and defaults for new threads."))
 		ui.Field(c, i18n.T("Environment title"), func() {
-			ui.TextInput(c, &draft.Title).Placeholder("Roam")
+			ui.TextInput(c, &draft.Title).Placeholder("Roam").MinHeight(controlMinHeight(c))
 		})
-		if ui.PrimaryButton(c, i18n.T("Save")).Clicked() {
+		save := ui.PrimaryButton(c, i18n.T("Save")).MinHeight(controlMinHeight(c))
+		if save.Clicked() {
 			s.settingsDraft = draft
 			s.saveSettings(draft)
 		}
@@ -964,10 +965,23 @@ func (s *Session) settingsAppearance(c *ui.Context) {
 			}
 		})
 		faint(c, i18n.T("Theme"), 12)
-		segmentChoice(c, []string{"system", "light", "dark"}, s.appearance.Theme, func(choice string) {
-			prefs := s.appearance
-			prefs.Theme = choice
-			s.saveClientAppearance(prefs)
+		themeValues := []string{"system", "light", "dark"}
+		themeLabels := []string{i18n.T("System"), i18n.T("Light"), i18n.T("Dark")}
+		currentTheme := themeLabels[0]
+		for i, value := range themeValues {
+			if s.appearance.Theme == value {
+				currentTheme = themeLabels[i]
+			}
+		}
+		segmentChoice(c, themeLabels, currentTheme, func(choice string) {
+			for i, label := range themeLabels {
+				if label != choice {
+					continue
+				}
+				prefs := s.appearance
+				prefs.Theme = themeValues[i]
+				s.saveClientAppearance(prefs)
+			}
 		})
 		faint(c, i18n.T("Accent"), 12)
 		ui.Row(c).Gap(6).Wrap().Children(func() {
@@ -977,10 +991,10 @@ func (s *Session) settingsAppearance(c *ui.Context) {
 				if choice.hex != "" {
 					swatch = ui.Hex(choice.hex)
 				}
-				swatchName := choice.name
+				swatchName := strings.ToUpper(choice.name[:1]) + choice.name[1:]
 				b := toolbarButton(c, "").Label("Accent "+choice.name).Children(func() {
 					ui.Box(c).Size(13, 13).Radius(7).Background(swatch)
-					faint(c, swatchName, 12)
+					faint(c, i18n.T(swatchName), 12)
 				}).Padding(6, 10).Radius(7).Border(1, c.Theme().Border)
 				if s.appearance.Accent == choice.hex {
 					b.Background(c.Theme().Surface)

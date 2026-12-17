@@ -69,9 +69,19 @@ func TestUIResponsiveMobileControls(t *testing.T) {
 			visible("Create", 44)
 			visible("Create thread", 44)
 			visible("Attach files", 44)
-			for _, label := range []string{i18n.T("Agent") + " " + session.newThreadAgentLabel(), i18n.T("Model"), session.newThreadPermissionOption().pillLabel()} {
+			for _, label := range []string{i18n.T("Agent") + " " + session.newThreadAgentLabel(), i18n.T("Model"), i18n.T("Config")} {
 				visible(label, 44)
 			}
+			// The phone gathers the permission into the Config popover.
+			if err := tester.tt.Click(i18n.T("Config")); err != nil {
+				t.Fatalf("open the Config popover: %v", err)
+			}
+			tester.pump()
+			visible(string(proto.PermissionSupervised), 28)
+			if err := tester.tt.Click(i18n.T("Config")); err != nil {
+				t.Fatalf("close the Config popover: %v", err)
+			}
+			tester.pump()
 			// An empty thread is valid on both clients. The phone's
 			// create action must not silently do nothing on an empty draft.
 			session.newThreadProv, session.newThreadModel = "side-fake", "side-fake-1"

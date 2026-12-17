@@ -79,7 +79,7 @@ func environmentRoutesDialog(c *ui.Context, m *Manager) {
 			}
 			if !editable {
 				faint(c, i18n.T("Route preference")+" · "+routePreferenceLabel(editor.preference), 12)
-				ui.Button(c, i18n.T("Close")).OnClick(func() { editor.open = false })
+				ui.Button(c, i18n.T("Close")).MinHeight(controlMinHeight(c)).OnClick(func() { editor.open = false })
 				return
 			}
 			faint(c, i18n.T("Route preference"), 12)
@@ -95,19 +95,19 @@ func environmentRoutesDialog(c *ui.Context, m *Manager) {
 			})
 			ui.Field(c, i18n.T("New direct address"), func() {
 				ui.TextInput(c, &editor.address).Placeholder("https://workstation.example.com").
-					Disabled(s.connecting).OnSubmit(editor.save)
+					MinHeight(controlMinHeight(c)).Disabled(s.connecting).OnSubmit(editor.save)
 			})
 			faint(c, i18n.T("Roam verifies that a new address belongs to this environment before saving it."), 11.5)
 			if editor.err != "" {
 				errorNote(c, editor.err)
 			}
 			dialogFooter(c, func() {
-				ui.Button(c, i18n.T("Cancel")).Disabled(s.connecting).OnClick(func() { editor.open = false })
+				ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).Disabled(s.connecting).OnClick(func() { editor.open = false })
 				label := i18n.T("Save and reconnect")
 				if s.connecting {
 					label = i18n.T("Connecting…")
 				}
-				ui.PrimaryButton(c, label).Disabled(s.connecting).OnClick(editor.save)
+				ui.PrimaryButton(c, label).MinHeight(controlMinHeight(c)).Disabled(s.connecting).OnClick(editor.save)
 			})
 		})
 	})

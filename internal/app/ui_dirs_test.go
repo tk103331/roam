@@ -95,3 +95,22 @@ func TestPairingLinkFromQRImage(t *testing.T) {
 		t.Fatal("an empty picture was accepted")
 	}
 }
+
+// TestPairingLinkFromQRText validates the text the Android live scanner
+// returns, accepting an optional leading hash and refusing unrelated QR
+// codes.
+func TestPairingLinkFromQRText(t *testing.T) {
+	link := "roam://pair?url=http://127.0.0.1:4870&token=secret-token"
+	for _, raw := range []string{link, " " + link + "\n", "#" + link} {
+		got, err := pairingLinkFromQRText(raw)
+		if err != nil || got != link {
+			t.Fatalf("pairingLinkFromQRText(%q) = %q, %v", raw, got, err)
+		}
+	}
+	if _, err := pairingLinkFromQRText("https://example.com"); err == nil {
+		t.Fatal("a non-pairing QR code was accepted")
+	}
+	if _, err := pairingLinkFromQRText(""); err == nil {
+		t.Fatal("empty scanner text was accepted")
+	}
+}

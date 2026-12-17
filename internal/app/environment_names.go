@@ -36,7 +36,8 @@ func environmentBaseName(p client.EnvironmentProfile) string {
 	}
 	if name := strings.TrimSpace(p.Name); environment.UsableName(name) &&
 		!strings.EqualFold(name, "Roam") && !strings.EqualFold(name, "T3Go") {
-		// Legacy profiles can use the full connection URL as their name.
+		// An environment without a title can still carry its connection URL
+		// as the profile name.
 		if u, err := url.Parse(name); err == nil && u.Host != "" {
 			if hostname == "" {
 				return u.Host

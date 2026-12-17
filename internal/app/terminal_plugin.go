@@ -1,4 +1,4 @@
-//go:build !(android || ios)
+//go:build !(android || ios || js)
 
 package app
 
@@ -9,7 +9,7 @@ import (
 
 // newTerminalSession opens a terminal over the connection to the
 // environment's shell.
-func newTerminalSession(conn *terminalConn) (terminalSession, error) {
+func newTerminalSession(conn *terminalConn, _ func()) (terminalSession, error) {
 	t, err := terminal.New(terminal.Options{Conn: conn})
 	if err != nil {
 		return nil, err

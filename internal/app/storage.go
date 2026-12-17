@@ -26,7 +26,6 @@ type fileStore struct {
 	mu       sync.Mutex
 	path     string
 	entries  map[string]string
-	loading  bool
 	writes   chan struct{}
 	done     chan struct{}
 	finished chan struct{}
@@ -60,13 +59,10 @@ func storageDirs(goos, id string) (data string) {
 	return filepath.Join(data, id)
 }
 
-func openFileStorage(path, source string) *fileStore {
+func openFileStorage(path string) *fileStore {
 	s := &fileStore{path: path, entries: map[string]string{}, writes: make(chan struct{}, 1), done: make(chan struct{}), finished: make(chan struct{})}
-	imported := s.load(source) && source != path
+	s.load(path)
 	go s.flusher()
-	if imported {
-		s.schedule()
-	}
 	return s
 }
 
@@ -78,17 +74,15 @@ func memoryStorage(entries map[string]string) *fileStore {
 	return &fileStore{entries: entries, writes: make(chan struct{}, 1), done: make(chan struct{})}
 }
 
-func (s *fileStore) load(path string) bool {
+func (s *fileStore) load(path string) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return false
+		return
 	}
 	var entries map[string]string
-	if json.Unmarshal(raw, &entries) != nil || entries == nil {
-		return false
+	if json.Unmarshal(raw, &entries) == nil && entries != nil {
+		s.entries = entries
 	}
-	s.entries = entries
-	return true
 }
 
 func (s *fileStore) GetItem(key string) (string, bool) {
@@ -184,22 +178,32 @@ func (s *fileStore) Close() {
 	<-s.finished
 }
 
-// environmentStorage isolates execution-specific UI data. A migrated first
-// environment mirrors legacy keys so older app versions retain their profile.
+// environmentStorage isolates execution-specific UI data per environment.
 type environmentStorage struct {
-	base   appStorage
-	id     string
-	legacy bool
+	base appStorage
+	id   string
 }
 
-func scopedKey(key string) bool {
-	switch key {
-	case "serverUrl", "token", "customModels", "attachmentDrafts", "drafts", "pinnedThreads",
-		"sidebarCollapsed", "selectedThread", "pendingMessages", "editorChoice", "lastThreadProject":
-		return true
-	}
-	return false
+// migrationKeys are the values that follow a session when it adopts a
+// stable environment identity. Credentials and route choices are not
+// copied: they belong to the old identity. Every key here must be scoped,
+// which the test beside this file checks.
+var migrationKeys = []string{
+	"customModels", "attachmentDrafts", "drafts", "pinnedThreads",
+	"sidebarCollapsed", "selectedThread", "pendingMessages", "editorChoice",
+	"lastThreadProject",
 }
+
+// scopedKeys are stored per environment. Everything here except the
+// credentials belongs to the environment's workspace and follows it when
+// the client learns its stable identity.
+var scopedKeys = map[string]bool{
+	"serverUrl": true, "token": true, "customModels": true, "attachmentDrafts": true,
+	"drafts": true, "pinnedThreads": true, "sidebarCollapsed": true, "selectedThread": true,
+	"pendingMessages": true, "editorChoice": true, "lastThreadProject": true,
+}
+
+func scopedKey(key string) bool { return scopedKeys[key] }
 
 func (s environmentStorage) key(key string) string {
 	if s.id != "" && scopedKey(key) {
@@ -209,30 +213,15 @@ func (s environmentStorage) key(key string) string {
 }
 
 func (s environmentStorage) GetItem(key string) (string, bool) {
-	if value, ok := s.base.GetItem(s.key(key)); ok {
-		return value, true
-	}
-	if s.legacy && scopedKey(key) {
-		return s.base.GetItem(key)
-	}
-	return "", false
+	return s.base.GetItem(s.key(key))
 }
 
 func (s environmentStorage) SetItem(key, value string) error {
-	if err := s.base.SetItem(s.key(key), value); err != nil {
-		return err
-	}
-	if s.legacy && scopedKey(key) && s.id != "" {
-		return s.base.SetItem(key, value)
-	}
-	return nil
+	return s.base.SetItem(s.key(key), value)
 }
 
 func (s environmentStorage) RemoveItem(key string) {
 	s.base.RemoveItem(s.key(key))
-	if s.legacy && scopedKey(key) {
-		s.base.RemoveItem(key)
-	}
 }
 
 // Close ends the storage. The shared store behind it is closed by the
@@ -247,6 +236,16 @@ func (s *Session) sharedStore() appStorage {
 		return s.manager.store
 	}
 	return s.store
+}
+
+// storeJSON saves a value that storedValue reads back. Callers that must
+// report the failure, like an unsent message, keep the error.
+func storeJSON[T any](store appStorage, key string, value T) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return store.SetItem(key, string(raw))
 }
 
 // storedValue decodes the JSON entry key holds, or returns fallback.

@@ -28,7 +28,7 @@ func connectScreen(c *ui.Context, s *Session, m *Manager) {
 				ui.Row(c).Wrap().Gap(8).Children(func() {
 					relayAccountButton(c, m)
 					if len(m.profiles) > 0 {
-						ui.Button(c, i18n.T("Saved environments")).OnClick(func() { m.showEnvironments = true })
+						ui.Button(c, i18n.T("Saved environments")).MinHeight(controlMinHeight(c)).OnClick(func() { m.showEnvironments = true })
 					}
 				})
 			}
@@ -55,31 +55,62 @@ func environmentConnectionForm(c *ui.Context, s *Session) {
 	submit := func() { s.connect(s.serverURL, s.token) }
 	ui.Field(c, i18n.T("Server address"), func() {
 		ui.TextInput(c, &s.serverURL).Placeholder(i18n.T("Server, e.g. http://127.0.0.1:4870")).
-			Disabled(busy).OnSubmit(submit)
+			MinHeight(controlMinHeight(c)).Disabled(busy).OnSubmit(submit)
 	})
 	ui.Field(c, i18n.T("Token"), func() {
 		ui.TextInput(c, &s.token).Placeholder(i18n.T("Token, or paste a roam:// pair link")).
-			Password().Disabled(busy).OnSubmit(submit)
+			Password().MinHeight(controlMinHeight(c)).Disabled(busy).OnSubmit(submit)
 	})
-	faint(c, i18n.T("Find the token in the environment data directory, or run `roam pair`."), 11)
+	hint := i18n.T("Find the token in the environment data directory, or run `roam pair`.")
+	if compact(c) {
+		hint = i18n.T("Scan the pairing QR code on your computer's Access page, or paste its pairing link.")
+	}
+	faint(c, hint, 11)
 	if s.connErr != "" {
 		errorNote(c, s.connErr)
 	}
-	ui.Row(c).Wrap().Gap(8).Children(func() {
+	connectButton := func(primary bool) {
 		label := i18n.T("Connect")
 		if s.connecting {
 			label = i18n.T("Connecting…")
 		}
-		ui.PrimaryButton(c, label).MinHeight(controlMinHeight(c)).Disabled(busy).OnClick(submit)
-		if !jsRuntime {
-			label := i18n.T("Import pairing QR")
-			if s.pairingImageBusy {
-				label = i18n.T("Reading QR code…")
-			}
-			ui.Button(c, "").Label(label).MinHeight(controlMinHeight(c)).Children(func() {
-				ui.Icon(c, lucide.QrCode()).FontSize(15)
-				ui.Text(c, label)
-			}).Disabled(busy).OnClick(s.scanEnvironmentQR)
+		if primary {
+			ui.PrimaryButton(c, label).MinHeight(controlMinHeight(c)).Disabled(busy).OnClick(submit)
+		} else {
+			ui.Button(c, label).MinHeight(controlMinHeight(c)).Disabled(busy).OnClick(submit)
+		}
+	}
+	qrButton := func(primary bool) {
+		if jsRuntime {
+			return
+		}
+		label := i18n.T("Import pairing QR")
+		if cameraQR() {
+			label = i18n.T("Scan pairing QR")
+		}
+		if s.pairingImageBusy {
+			label = i18n.T("Reading QR code…")
+		}
+		var b ui.Element
+		if primary {
+			b = ui.PrimaryButton(c, "")
+		} else {
+			b = ui.Button(c, "")
+		}
+		b.Label(label).MinHeight(controlMinHeight(c)).Children(func() {
+			ui.Icon(c, lucide.QrCode()).FontSize(15)
+			ui.Text(c, label)
+		}).Disabled(busy).OnClick(s.scanEnvironmentQR)
+	}
+	ui.Row(c).Wrap().Gap(8).Children(func() {
+		// On a phone scanning the computer's QR code is the short way in,
+		// so it leads; a computer keeps Connect first and imports an image.
+		if compact(c) {
+			qrButton(true)
+			connectButton(false)
+		} else {
+			connectButton(true)
+			qrButton(false)
 		}
 	})
 }
@@ -98,7 +129,7 @@ func addEnvironmentDialog(c *ui.Context, m *Manager) {
 			environmentConnectionForm(c, m.pending)
 			dialogFooter(c, func() {
 				relayAccountButton(c, m)
-				ui.Button(c, i18n.T("Cancel")).OnClick(m.closePending)
+				ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).OnClick(m.closePending)
 			})
 		})
 	})
@@ -131,8 +162,8 @@ func environmentsDialog(c *ui.Context, m *Manager) {
 			text(c, i18n.T("Environments"), 16, c.Theme().Text, 600)
 			m.environmentList(c, func() { m.showEnvironments = false })
 			dialogFooter(c, func() {
-				ui.Button(c, i18n.T("Close")).OnClick(func() { m.showEnvironments = false })
-				ui.PrimaryButton(c, i18n.T("Add environment")).OnClick(func() {
+				ui.Button(c, i18n.T("Close")).MinHeight(controlMinHeight(c)).OnClick(func() { m.showEnvironments = false })
+				ui.PrimaryButton(c, i18n.T("Add environment")).MinHeight(controlMinHeight(c)).OnClick(func() {
 					m.showEnvironments = false
 					m.addEnvironment()
 				})
@@ -148,8 +179,8 @@ func forgetEnvironmentDialog(c *ui.Context, m *Manager) {
 			text(c, m.environmentNames()[m.forgetID], 13, c.Theme().Text, 600)
 			faint(c, i18n.T("Forget this connection? Local drafts and queued messages are kept. Remote projects and running tasks are not deleted."), 12)
 			dialogFooter(c, func() {
-				ui.Button(c, i18n.T("Cancel")).OnClick(func() { m.forgetOpen = false })
-				ui.PrimaryButton(c, i18n.T("Forget")).OnClick(func() {
+				ui.Button(c, i18n.T("Cancel")).MinHeight(controlMinHeight(c)).OnClick(func() { m.forgetOpen = false })
+				ui.PrimaryButton(c, i18n.T("Forget")).MinHeight(controlMinHeight(c)).OnClick(func() {
 					m.forgetOpen = false
 					m.forget(m.forgetID)
 				})
@@ -173,7 +204,7 @@ func relayAccountDialog(c *ui.Context, m *Manager) {
 			ui.Scroll(c).FillWidth().MaxHeight(min(600, height-140)).Children(func() {
 				relayAccountView(c, m)
 			})
-			ui.Button(c, i18n.T("Close")).OnClick(func() { m.accountOpen = false })
+			ui.Button(c, i18n.T("Close")).MinHeight(controlMinHeight(c)).OnClick(func() { m.accountOpen = false })
 		})
 	})
 }

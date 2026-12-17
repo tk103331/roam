@@ -108,12 +108,12 @@ func fileEntryDialog(c *ui.Context, s *Session) {
 				}
 				faint(c, dir, 11.5)
 				ui.Field(c, i18n.T("Name"), func() {
-					ui.TextInput(c, &s.fileEntryName).Placeholder(i18n.T("Name")).AutoFocus().
+					ui.TextInput(c, &s.fileEntryName).Placeholder(i18n.T("Name")).MinHeight(controlMinHeight(c)).AutoFocus().
 						OnSubmit(func() { s.confirmFileEntry() })
 				})
 			} else if s.fileEntryMode == "rename" {
 				ui.Field(c, i18n.T("Name"), func() {
-					ui.TextInput(c, &s.fileEntryName).Placeholder(i18n.T("Name")).AutoFocus().
+					ui.TextInput(c, &s.fileEntryName).Placeholder(i18n.T("Name")).MinHeight(controlMinHeight(c)).AutoFocus().
 						OnSubmit(func() { s.confirmFileEntry() })
 				})
 			} else {

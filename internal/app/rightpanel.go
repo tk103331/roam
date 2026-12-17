@@ -208,18 +208,9 @@ func (s *Session) filesSurface(c *ui.Context) {
 	if s.fileSelected != "" {
 		file := s.file
 		ui.Column(c).Fill().Padding(10).Gap(6).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				iconBtn(c, lucide.ChevronLeft(), i18n.T("Back to files"), func() {
-					s.fileSelected, s.file = "", proto.WorkspaceFile{}
-				})
-				ui.Text(c, s.fileSelected).FontSize(12).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
-				faint(c, humanSize(file.Size), 10.5)
-				s.fileFindButton(c, s.fileSelected)
-				s.fileWrapButton(c)
-				iconBtn(c, lucide.ExternalLink(), i18n.T("Open file"), func() {
-					c.OpenURL(s.rawFileURL(s.fileSelected))
-				})
-			})
+			s.fileViewerHeader(c, s.fileSelected, file, func() {
+				s.fileSelected, s.file = "", proto.WorkspaceFile{}
+			}, nil)
 			s.filePreview(c, s.fileSelected, file)
 		})
 		return
@@ -272,24 +263,34 @@ func (s *Session) filesSurface(c *ui.Context) {
 					icon = lucide.Folder()
 				}
 				row := clickableRow(c, entry.Name, func() {
-					ui.Icon(c, icon).FontSize(14).TextColor(t.TextMuted)
-					ui.Text(c, entry.Name).FontSize(12).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+					ui.Icon(c, icon).FontSize(15).TextColor(t.TextMuted)
+					ui.Text(c, entry.Name).FontSize(13).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
 					if !entry.Directory {
 						faint(c, humanSize(entry.Size), 10.5)
 					}
-				}).AlignItems(ui.Center).Gap(8).Padding(4, 6).Radius(6)
+				}).AlignItems(ui.Center).Gap(8).Padding(6, 8).MinHeight(controlMinHeight(c)).Radius(6)
 				if s.filesSelected == entry.Path {
 					row.Background(t.Surface)
 				} else if row.Hovered() {
 					row.Background(t.SurfaceHover)
 				}
 				row.ContextMenu(s.fileTreeMenu(c, entry))
-				if row.DoubleClicked() {
+				openEntry := func() {
 					if entry.Directory {
 						s.loadFiles(entry.Path)
-					} else {
-						s.openFileTab(entry.Path)
+						return
 					}
+					if compact(c) && touch(c) {
+						// A phone file opens inside Files with its back
+						// button, rather than replacing the Files tab.
+						s.openFile(entry.Path)
+						return
+					}
+					s.openFileTab(entry.Path)
+				}
+				phone := compact(c) && touch(c)
+				if row.DoubleClicked() || (phone && row.Clicked()) {
+					openEntry()
 				} else if row.Clicked() {
 					s.filesSelected = entry.Path
 				}
@@ -301,6 +302,9 @@ func (s *Session) filesSurface(c *ui.Context) {
 // diffLayoutChoice switches the diff viewers between unified and
 // side-by-side, keeping the choice.
 func (s *Session) diffLayoutChoice(c *ui.Context) {
+	if compact(c) {
+		return
+	}
 	t := c.Theme()
 	ui.Row(c).Gap(1).Shrink(0).Children(func() {
 		for _, opt := range []struct {
@@ -365,9 +369,60 @@ func (s *Session) fileFindButton(c *ui.Context, path string) {
 	if editor.LanguageFor(path) == nil {
 		return
 	}
-	iconBtn(c, lucide.Search(), i18n.T("Find in file"), func() {
-		if s.fileView != nil {
-			s.fileView.Find("")
+	iconBtn(c, lucide.Search(), i18n.T("Find in file"), s.openFileFind)
+}
+
+// openFileFind shows the code viewer's find bar.
+func (s *Session) openFileFind() {
+	if s.fileView != nil {
+		s.fileView.Find("")
+	}
+}
+
+// fileViewerHeader is a file preview's toolbar: back (when the file was
+// opened inside Files), its path and size, and its actions. On a phone
+// the actions gather into one menu so the path keeps its room.
+func (s *Session) fileViewerHeader(c *ui.Context, path string, file proto.WorkspaceFile, back func(), reload func()) {
+	t := c.Theme()
+	ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+		if back != nil {
+			iconBtn(c, lucide.ChevronLeft(), i18n.T("Back to files"), back).Shrink(0)
+		} else {
+			ui.Icon(c, lucide.FileText()).FontSize(12).TextColor(t.TextMuted).Shrink(0)
+		}
+		ui.Text(c, path).FontSize(13).FontWeight(500).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+		faint(c, humanSize(file.Size), 10.5)
+		if compact(c) {
+			iconBtn(c, lucide.Ellipsis(), i18n.T("File actions"), nil).Shrink(0).PopoverMenuButton(func(m *ui.Menu) {
+				code := editor.LanguageFor(path) != nil
+				if code {
+					if m.Item(i18n.T("Find in file")).Chosen() {
+						s.openFileFind()
+					}
+				}
+				if code {
+					if m.Item(i18n.T("Wrap")).Checked(s.fileWrap).Chosen() {
+						s.setFileWrap(!s.fileWrap)
+					}
+				}
+				if m.Item(i18n.T("Open file")).Chosen() {
+					c.OpenURL(s.rawFileURL(path))
+				}
+				if reload != nil {
+					if m.Item(i18n.T("Reload file")).Chosen() {
+						reload()
+					}
+				}
+			})
+			return
+		}
+		s.fileFindButton(c, path)
+		s.fileWrapButton(c)
+		iconBtn(c, lucide.ExternalLink(), i18n.T("Open file"), func() {
+			c.OpenURL(s.rawFileURL(path))
+		})
+		if reload != nil {
+			iconBtn(c, lucide.RefreshCw(), i18n.T("Reload file"), reload)
 		}
 	})
 }
@@ -386,7 +441,6 @@ func (s *Session) fileWrapButton(c *ui.Context) {
 
 // fileTabSurface is the tab a file opened from the Files tree shows.
 func (s *Session) fileTabSurface(c *ui.Context) {
-	t := c.Theme()
 	if s.fileTabPath == "" {
 		surfaceNotice(c, i18n.T("Open a file from the Files tree."))
 		return
@@ -401,22 +455,12 @@ func (s *Session) fileTabSurface(c *ui.Context) {
 	if s.fileTabErr != "" {
 		ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
 			errorNote(c, s.fileTabErr)
-			ui.Button(c, "").Label(i18n.T("Retry")).OnClick(s.loadFileTab)
+			ui.Button(c, "").Label(i18n.T("Retry")).MinHeight(controlMinHeight(c)).OnClick(s.loadFileTab)
 		})
 		return
 	}
 	ui.Column(c).Fill().Padding(10).Gap(6).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Icon(c, lucide.FileText()).FontSize(12).TextColor(t.TextMuted)
-			ui.Text(c, s.fileTabPath).FontSize(12).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
-			faint(c, humanSize(s.fileTab.Size), 10.5)
-			s.fileFindButton(c, s.fileTabPath)
-			s.fileWrapButton(c)
-			iconBtn(c, lucide.ExternalLink(), i18n.T("Open file"), func() {
-				c.OpenURL(s.rawFileURL(s.fileTabPath))
-			})
-			iconBtn(c, lucide.RefreshCw(), i18n.T("Reload file"), s.loadFileTab)
-		})
+		s.fileViewerHeader(c, s.fileTabPath, s.fileTab, nil, s.loadFileTab)
 		s.filePreview(c, s.fileTabPath, s.fileTab)
 	})
 }
@@ -490,7 +534,7 @@ func (s *Session) workingDiffSurface(c *ui.Context) {
 								ui.Icon(c, lucide.FileText()).FontSize(11).TextColor(t.TextMuted)
 								ui.Text(c, file.Path).FontSize(10.5).Font("monospace").
 									TextColor(t.Text).SingleLine().MinWidth(0)
-							}).AlignItems(ui.Center).Gap(5).Grow(1).MinWidth(0)
+							}).AlignItems(ui.Center).Gap(5).Grow(1).MinWidth(0).MinHeight(controlMinHeight(c))
 							if pathRow.Clicked() {
 								s.diffFileIndex, s.diffStateKey = index, ""
 							}
@@ -548,7 +592,7 @@ func (s *Session) terminalSurface(c *ui.Context) {
 		if session.ID != "" {
 			term := s.terminalHub.get(session.ID)
 			if term == nil {
-				term = s.terminalHub.open(session.ID, s.client().TerminalURL(session.ID))
+				term = s.terminalHub.open(session.ID, s.client().TerminalURL(session.ID), s.terminalInvalidate)
 			}
 			if term != nil {
 				drawTerminal(c, term).Grow(1).FillWidth().Padding(6, 8, 8, 8).AutoFocus()
@@ -620,15 +664,17 @@ func (s *Session) patchDiffViewer(c *ui.Context, patch string) {
 		})
 		return
 	}
-	layout := editor.DiffSplit
-	if !s.diffSplit {
-		layout = editor.DiffUnified
+	split := s.diffSplit && !compact(c)
+	layout := editor.DiffUnified
+	if split {
+		layout = editor.DiffSplit
 	}
-	key := patch + "|" + strconv.FormatBool(s.diffSplit)
+	wrap := compact(c)
+	key := patch + "|" + strconv.FormatBool(split) + "|" + strconv.FormatBool(wrap)
 	if s.patchDiffsKey != key {
 		states := make([]*editor.DiffState, 0, len(files))
 		for _, file := range files {
-			diff := &editor.DiffState{FitContent: true, Layout: layout}
+			diff := &editor.DiffState{FitContent: true, Layout: layout, Wrap: wrap}
 			diff.SetPatch(file)
 			states = append(states, diff)
 		}
@@ -701,11 +747,13 @@ func (s *Session) diffPatchViewer(c *ui.Context, patch string) {
 		faint(c, i18n.T("No changes."), 12)
 		return
 	}
-	layout := editor.DiffSplit
-	if !s.diffSplit {
-		layout = editor.DiffUnified
+	split := s.diffSplit && !compact(c)
+	layout := editor.DiffUnified
+	if split {
+		layout = editor.DiffSplit
 	}
-	key := patch + "|" + strconv.Itoa(s.diffFileIndex) + "|" + strconv.FormatBool(s.diffSplit)
+	wrap := compact(c)
+	key := patch + "|" + strconv.Itoa(s.diffFileIndex) + "|" + strconv.FormatBool(split) + "|" + strconv.FormatBool(wrap)
 	if s.diffState == nil || s.diffStateKey != key {
 		files, err := editor.ParsePatch(patch)
 		if err != nil || len(files) == 0 {
@@ -717,7 +765,7 @@ func (s *Session) diffPatchViewer(c *ui.Context, patch string) {
 			})
 			return
 		}
-		diff := &editor.DiffState{Layout: layout}
+		diff := &editor.DiffState{Layout: layout, Wrap: wrap}
 		diff.SetPatch(files[min(s.diffFileIndex, len(files)-1)])
 		s.diffState, s.diffStateKey = diff, key
 	}

@@ -30,6 +30,7 @@ func (s *Session) narrowView(c *ui.Context) {
 			ui.Box(c).Grow(1).FillWidth().Clip().Children(func() {
 				s.threadPane(c)
 			})
+			s.mobileStatus(c)
 		})
 		return
 	}
@@ -50,7 +51,7 @@ func (s *Session) mobileHeader(c *ui.Context) {
 		if title == "" {
 			title = i18n.T("Thread")
 		}
-		ui.Text(c, title).FontSize(13.5).FontWeight(600).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+		ui.Text(c, title).FontSize(17).FontWeight(600).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
 		if s.detail.Thread.ID != "" {
 			iconBtn(c, lucide.Folder(), i18n.T("Files"), func() {
 				s.openMobileSurface("files")
@@ -94,41 +95,57 @@ func (s *Session) mobileHeader(c *ui.Context) {
 	})
 }
 
-// mobileNewThread is the phone's new-thread screen.
+// mobileNewThread is the phone's new-thread screen. The greeting sits
+// under the header and the workspace choices and composer are pinned to
+// the bottom, so the input is in reach of the thumb and the keyboard
+// instead of floating at the top with dead space underneath.
 func (s *Session) mobileNewThread(c *ui.Context) {
 	t := c.Theme()
 	create := func() { s.createPreparedThread(strings.TrimSpace(s.newThreadPrompt) != "") }
 	disabled := s.threadBusy || s.newThreadProj == ""
+	_, height := c.Size()
+	// The scroll's viewport is the window inside the safe areas, under the
+	// header row: padding 6+6, the control height and a one-pixel border.
+	safeTop, _, safeBottom, _ := c.SafeArea()
+	viewport := max(float32(0), height-safeTop-safeBottom-controlMinHeight(c)-13)
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(6, 10).
 			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			iconBtn(c, lucide.X(), i18n.T("Cancel new thread"), func() {
 				s.showNewThread = false
 			})
-			text(c, i18n.T("New thread"), 13.5, t.Text, 600).Grow(1)
+			text(c, i18n.T("New thread"), 17, t.Text, 600).Grow(1)
 			toolbarButton(c, i18n.T("Create")).TextColor(t.Accent).Disabled(disabled).OnClick(create)
 		})
-		ui.Scroll(c).Grow(1).FillWidth().Padding(16).Gap(16).Children(func() {
-			s.newThreadContext(c)
-			s.composerCard(c, composerSpec{
-				Draft:        &s.newThreadPrompt,
-				Label:        i18n.T("New thread message"),
-				Placeholder:  i18n.T("Ask anything. @ files, $ skills, / commands"),
-				FocusLines:   3,
-				AllowEmpty:   true,
-				SendDisabled: disabled,
-				SendLabel:    i18n.T("Create thread"),
-				OnSend:       create,
-				Attachments:  s.newThreadAttachmentChips,
-				Accessory:    func() { s.pickNewThreadAttachments() },
-				Controls:     s.newThreadControls,
-				OnDropFiles:  s.attachNewThreadPaths,
-				OnPaste:      s.pasteInto,
+		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			ui.Column(c).WidthPercent(100).MinHeight(viewport).Padding(24, 16, 20, 16).Gap(16).Children(func() {
+				// The greeting takes the room the composer leaves, centered
+				// above it, so the page reads from the middle down instead
+				// of leaving all the free space under the composer.
+				ui.Box(c).Grow(1).FillWidth().Center().Children(func() {
+					s.newThreadHero(c)
+				})
+				ui.Column(c).WidthPercent(100).Gap(12).Children(func() {
+					s.newThreadContext(c)
+					s.composerCard(c, composerSpec{
+						Draft:        &s.newThreadPrompt,
+						Label:        i18n.T("New thread message"),
+						Placeholder:  i18n.T("Ask anything. @ files, $ skills, / commands"),
+						FocusLines:   3,
+						AllowEmpty:   true,
+						SendDisabled: disabled,
+						SendLabel:    i18n.T("Create thread"),
+						OnSend:       create,
+						Attachments:  s.newThreadAttachmentChips,
+						Accessory:    func() { s.pickNewThreadAttachments() },
+						Controls:     s.newThreadControls,
+						OnDropFiles:  s.attachNewThreadPaths,
+						OnPaste:      s.pasteInto,
+					})
+				})
 			})
-			if s.connErr != "" {
-				errorNote(c, s.connErr)
-			}
 		})
+		s.mobileStatus(c)
 	})
 }
 
@@ -144,11 +161,12 @@ func (s *Session) mobileSurfaceView(c *ui.Context) {
 			iconBtn(c, lucide.ArrowLeft(), i18n.T("Back to the thread"), func() {
 				s.closeMobileSurface()
 			})
-			text(c, s.surfaceTitle(s.mobileSurface), 13.5, t.Text, 600).Grow(1)
+			text(c, s.surfaceTitle(s.mobileSurface), 17, t.Text, 600).Grow(1)
 		})
 		ui.Box(c).Grow(1).FillWidth().Children(func() {
 			s.surfaceView(c)
 		})
+		s.mobileStatus(c)
 	})
 }
 

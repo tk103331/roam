@@ -54,10 +54,9 @@ jobs:
 
       - name: Test
         run: |
-          # The UI suite depends on hosted-runner fonts and timing; it runs
-          # during development. This gate covers the CLI, server,
-          # orchestrator, providers, Git, client and store.
+          # Only the UI suite depends on hosted-runner fonts and timing.
           go test $(go list ./... | grep -v '/internal/app$') -count=1 -timeout=20m
+          go test ./internal/app -skip '^TestUI' -count=1 -timeout=20m
 
       - name: Check the tag names this version
         env:

@@ -11,9 +11,7 @@
     }
   },
   "android": {
-    "permissions": [
-      "CAMERA"
-    ]
+    "permissions": []
   },
   "linux": {
     "formats": []

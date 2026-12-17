@@ -28,7 +28,8 @@ func TestUIMobileProvidersEnvironmentChooser(t *testing.T) {
 		{URL: "http://127.0.0.1:1", Kind: "direct"},
 	}})
 	mgr.sessions["far-away"] = far
-	mgr.app, mgr.active, mgr.current = far, far, "far-away"
+	mgr.profiles = append(mgr.profiles, far.profile)
+	mgr.active, mgr.current = far, "far-away"
 	far.narrow = true
 	far.mobilePage = "settings"
 

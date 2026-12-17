@@ -52,7 +52,7 @@ func (s *Session) localSettingsTarget() *Session {
 		}
 		return nil
 	}
-	for _, candidate := range []*Session{s.manager.app, s.manager.sessions[s.manager.defaultID]} {
+	for _, candidate := range []*Session{s.manager.active, s.manager.sessions[s.manager.defaultID]} {
 		if candidate != nil && isLocalEnvironmentProfile(candidate.profile) {
 			return candidate
 		}
@@ -173,6 +173,9 @@ func (s *Session) configureRelay() {
 	in := proto.RelayAccessConfig{
 		Server: server, UserToken: session.Token, DirectURL: s.localLANURL(),
 		AllowHTTP: s.manager.accountAllowHTTP,
+		// Connect Relay is an explicit action. Let it register this computer
+		// again when the account removed it and only a stale route remains.
+		Replace: true,
 	}
 	s.relayBusy = true
 	s.relayErr = ""
@@ -405,23 +408,6 @@ func (s *Session) saveTargetSettings(target *Session) {
 		target.settings = saved
 		s.closeSettings()
 	})
-}
-
-func (s *Session) openEnvironmentSettings(id string) {
-	if target := s.manager.sessions[id]; target != nil {
-		if s.settingsVisited == nil {
-			s.settingsVisited = map[*Session]bool{}
-		}
-		if !s.settingsVisited[target] {
-			target.beginSettingsDraft()
-			s.settingsVisited[target] = true
-		}
-		s.selectSettingsEnvironment(id)
-		s.setSettingsSection("environment-defaults")
-		if s.narrow {
-			s.mobileSettingsDetail = "environment-defaults"
-		}
-	}
 }
 
 func (s *Session) runSettingsProviderCommand(target *Session, command string) {

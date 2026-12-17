@@ -48,9 +48,13 @@ func (s *Session) mobileProjectsPage(c *ui.Context) {
 			})
 		}
 		if count == 0 {
-			ui.Column(c).Gap(12).Padding(16, 0).Children(func() {
-				text(c, i18n.T("Projects"), 18, t.Text, 600)
-				text(c, i18n.T("Start a thread in one of your projects, or add a project."), 13, t.TextMuted)
+			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 28).Gap(10).Children(func() {
+				ui.Box(c).Size(52, 52).Center().Radius(16).Background(t.Surface).Children(func() {
+					ui.Icon(c, lucide.FolderOpen()).FontSize(26).TextColor(t.TextMuted)
+				})
+				text(c, i18n.T("Projects"), 18, t.Text, 600).TextAlign(ui.Center)
+				text(c, i18n.T("Start a thread in one of your projects, or add a project."), 13, t.TextMuted).
+					TextAlign(ui.Center).MaxWidth(280)
 				ui.PrimaryButton(c, i18n.T("New project")).MinHeight(controlMinHeight(c)).OnClick(s.openNewProject)
 			})
 		}

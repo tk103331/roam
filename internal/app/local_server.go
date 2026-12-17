@@ -17,7 +17,6 @@ import (
 type localServer struct {
 	baseURL string
 	token   string
-	home    string
 	// stop ends the server this client started. It is nil when an already
 	// running server was reused.
 	stop func()

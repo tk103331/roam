@@ -47,12 +47,6 @@ func (s *Session) submitPromptArgs() {
 	s.showPromptArgs = false
 }
 
-// openNewBranch asks for a branch name.
-func (s *Session) openNewBranch() {
-	s.branchName = ""
-	s.showBranch = true
-}
-
 // createBranch makes and checks out a branch in the thread's checkout.
 func (s *Session) createBranch() {
 	id := s.selected
@@ -67,7 +61,6 @@ func (s *Session) createBranch() {
 		}
 		s.post(func() {
 			s.branches = branches
-			s.showBranch = false
 			s.loadDetail(id)
 		})
 		return nil
@@ -894,12 +887,6 @@ func (s *Session) closeDirs() {
 	s.showDirs = false
 }
 
-func (s *Session) openNewDir() {
-	s.newDirName = ""
-	s.newDirErr = ""
-	s.showNewDir = true
-}
-
 func (s *Session) closeNewDir() {
 	s.newDirSeq++
 	s.newDirBusy = false
@@ -980,10 +967,6 @@ func (s *Session) useDirs() {
 	s.showDirs = false
 }
 
-func (s *Session) createThread() {
-	s.createThreadThen(nil)
-}
-
 func (s *Session) createThreadThen(after func(proto.Thread)) {
 	if s.threadBusy {
 		return
@@ -1050,6 +1033,9 @@ func (s *Session) createThreadThen(after func(proto.Thread)) {
 		s.selectNewThreadProject(projectID)
 		s.reload()
 		if created.ID != "" {
+			// The create response is authoritative: show the thread and open
+			// it now, then let the snapshot reconcile the rest of the list.
+			s.upsertThread(created)
 			if after != nil {
 				after(created)
 			} else {
@@ -1283,13 +1269,11 @@ func (s *Session) searchMessages(query string) {
 	s.searchErr = ""
 	if len(query) < 2 {
 		s.searchHits = nil
-		s.searchBusy = false
 		return
 	}
 	seq := s.searchSeq
 	s.searchTimer = s.after(250*time.Millisecond, func() {
 		s.searchTimer = nil
-		s.searchBusy = true
 		s.call(func(ctx context.Context, c *client.Client) error {
 			hits, err := c.SearchMessages(ctx, query, 20)
 			if err != nil {
@@ -1300,14 +1284,12 @@ func (s *Session) searchMessages(query string) {
 					return
 				}
 				s.searchHits = hits
-				s.searchBusy = false
 			})
 			return nil
 		}, func(err error) {
 			if s.searchSeq != seq {
 				return
 			}
-			s.searchBusy = false
 			if err != nil {
 				s.searchErr = friendlyError(err)
 			}

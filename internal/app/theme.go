@@ -47,18 +47,24 @@ func validAccent(hex string) bool {
 }
 
 // saveClientAppearance writes the appearance to the shared store, the one
-// all environments share.
+// all environments share, and applies it to the manager and every session:
+// the window theme is rebuilt from the manager's copy on each frame, so
+// changing only the session that opened Settings would never show.
 func (s *Session) saveClientAppearance(prefs clientAppearance) {
 	store := s.sharedStore()
-	raw, err := json.Marshal(prefs)
-	if err != nil {
-		return
-	}
-	if err := store.SetItem("appearance:v1", string(raw)); err != nil {
+	if err := storeJSON(store, "appearance:v1", prefs); err != nil {
 		s.settingsSaveErr = friendlyError(err)
 		return
 	}
 	s.appearance = prefs
+	if s.manager != nil {
+		s.manager.appearance = prefs
+		for _, other := range s.manager.sessions {
+			if other != nil {
+				other.appearance = prefs
+			}
+		}
+	}
 }
 
 // themeFor builds the window theme from the client's appearance: the

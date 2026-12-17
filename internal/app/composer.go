@@ -98,9 +98,8 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 		actionSize = 44
 	}
 	if compactLayout {
-		// A phone shows the field with a tighter frame, so more of a
-		// short message's line is left for what it says.
-		padV, padH, gap = 8, 10, 8
+		// A phone keeps a slightly roomier frame around the field.
+		padV, padH, gap = 10, 12, 10
 	}
 	card := ui.Column(c).WidthPercent(100).Gap(gap).Padding(padV, padH).
 		Radius(14).Border(1, t.Border).Background(t.Surface)
@@ -160,11 +159,13 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 			}
 			choices.Children(func() {
 				if separateControls {
-					hint := i18n.T("Enter to send")
-					if spec.Running {
-						hint = i18n.T("Enter to queue")
+					if !compactLayout {
+						hint := i18n.T("Enter to send")
+						if spec.Running {
+							hint = i18n.T("Enter to queue")
+						}
+						faint(c, hint, 10).SingleLine().Tooltip(i18n.T("Shift+Enter for a new line"))
 					}
-					faint(c, hint, 10).SingleLine().Tooltip(i18n.T("Shift+Enter for a new line"))
 				} else if spec.Controls != nil {
 					spec.Controls(c)
 				}
@@ -266,7 +267,8 @@ func (s *Session) newThreadAttachmentChips(c *ui.Context) {
 // queuedBlock shows the prompts waiting for the running turn to end.
 func (s *Session) queuedBlock(c *ui.Context) {
 	t := c.Theme()
-	if len(s.queue) == 0 {
+	queue := s.currentQueue()
+	if len(queue) == 0 {
 		return
 	}
 	ui.Column(c).Gap(4).Padding(0, 0, 6, 0).Children(func() {
@@ -276,7 +278,7 @@ func (s *Session) queuedBlock(c *ui.Context) {
 				s.maybeFlush(s.selected)
 			})
 		}
-		for i, prompt := range s.queue {
+		for i, prompt := range queue {
 			i, prompt := i, prompt
 			threadID := s.selected
 			ui.Column(c).Gap(4).Padding(6, 10).Background(t.Background).Radius(8).Children(func() {
@@ -310,7 +312,7 @@ func (s *Session) queuedBlock(c *ui.Context) {
 							s.attachments = prompt.Attachments
 							s.persistDrafts()
 							s.saveAttachmentDraft()
-							s.refreshQueue()
+							_ = s.persistPendingMessages()
 						})
 					}
 					ui.Button(c, "×").Label(i18n.T("Remove queued message")).

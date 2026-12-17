@@ -71,7 +71,7 @@ func TestUIQueuedPrompt(t *testing.T) {
 	session.draft = "Queued prompt"
 	session.send()
 	tester.wait(t, 5*time.Second, func() bool {
-		return len(session.queue) == 1 && session.queue[0].Text == "Queued prompt"
+		return len(session.currentQueue()) == 1 && session.currentQueue()[0].Text == "Queued prompt"
 	}, "the prompt to queue")
 	tester.pump()
 	runs, err := srv.Store.Runs(ctx, thread.ID)
@@ -87,18 +87,18 @@ func TestUIQueuedPrompt(t *testing.T) {
 		return err == nil && len(runs) == 2 && runs[1].Prompt == "Queued prompt"
 	}, "the queued prompt to send")
 	tester.wait(t, 10*time.Second, func() bool {
-		return len(session.queue) == 0
+		return len(session.currentQueue()) == 0
 	}, "the queue to empty")
 
 	// A queued prompt can be dropped instead.
 	session.draft = "Never sent"
 	session.send()
 	tester.wait(t, 5*time.Second, func() bool {
-		return len(session.queue) == 1
+		return len(session.currentQueue()) == 1
 	}, "the prompt to queue again")
 	session.dropQueued(0)
 	tester.wait(t, 5*time.Second, func() bool {
-		return len(session.queue) == 0
+		return len(session.currentQueue()) == 0
 	}, "the prompt to leave the queue")
 	runs, err = srv.Store.Runs(ctx, thread.ID)
 	if err != nil || len(runs) != 2 {

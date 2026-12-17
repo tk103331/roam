@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' mygo.json)
 out=${OUT:-dist-mygo}
 release=${RELEASE:-release}
-prefix="Roam-mygo-${version}"
+prefix="Roam-${version}"
 
 # The Android build needs a JDK of 17 or later.
 if java_home=$(/usr/libexec/java_home -v 17 2>/dev/null); then
@@ -22,7 +22,7 @@ fi
 mkdir -p "$release"
 # Start clean: an older version's artifacts and checksums must not ride
 # along into this release or its upload.
-rm -f "$release"/Roam-mygo-* "$release"/T3Go-mygo-* "$release"/SHA256SUMS
+rm -f "$release"/Roam-* "$release"/T3Go-* "$release"/SHA256SUMS
 
 # package copies a built file into the release under its published name.
 package() {
@@ -66,7 +66,7 @@ zip_dir "$out/windows-amd64" "$prefix-windows_x64.zip"
 zip_dir "$out/windows-arm64" "$prefix-windows_arm64.zip"
 
 cd "$release"
-shasum -a 256 ./Roam-mygo-"${version}"-* > SHA256SUMS
+shasum -a 256 ./Roam-"${version}"-* > SHA256SUMS
 cd ..
 echo "release ready in $release:"
 ls -la "$release"

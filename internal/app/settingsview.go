@@ -65,7 +65,7 @@ func (s *Session) settingsProviders(c *ui.Context) {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, i18n.T("%d providers · %d models · %s", len(providers), len(models), target.envName())).
 				FontSize(11.5).TextColor(t.TextMuted).MaxLines(2).Grow(1).MinWidth(0)
-			refresh := ui.Button(c, "").Label(i18n.T("Refresh")).Children(func() {
+			refresh := ui.Button(c, "").Label(i18n.T("Refresh")).MinHeight(controlMinHeight(c)).Children(func() {
 				ui.Icon(c, lucide.RefreshCw()).FontSize(15)
 				ui.Text(c, i18n.T("Refresh"))
 			})
@@ -160,7 +160,7 @@ func (s *Session) settingsProviders(c *ui.Context) {
 					}
 					ui.Row(c).Wrap().Gap(4).Padding(0, 0, 2, 0).Children(func() {
 						if !provider.Installed && provider.CanInstall && provider.InstallCommand != "" {
-							ui.Button(c, "").Label(i18n.T("Install")).Children(func() {
+							ui.Button(c, "").Label(i18n.T("Install")).MinHeight(controlMinHeight(c)).Children(func() {
 								ui.Icon(c, lucide.Download()).FontSize(15)
 								ui.Text(c, i18n.T("Install"))
 							}).OnClick(func() {
@@ -168,14 +168,14 @@ func (s *Session) settingsProviders(c *ui.Context) {
 							})
 						}
 						if provider.Installed && provider.CanAuthenticate && provider.AuthStatus != "authenticated" && provider.LoginCommand != "" {
-							ui.Button(c, "").Label(i18n.T("Sign in")).Children(func() {
+							ui.Button(c, "").Label(i18n.T("Sign in")).MinHeight(controlMinHeight(c)).Children(func() {
 								ui.Icon(c, lucide.LogIn()).FontSize(15)
 								ui.Text(c, i18n.T("Sign in"))
 							}).OnClick(func() {
 								s.runSettingsProviderCommand(target, provider.LoginCommand)
 							})
 						}
-						ui.Button(c, "").Label(i18n.T("Add model")).Children(func() {
+						ui.Button(c, "").Label(i18n.T("Add model")).MinHeight(controlMinHeight(c)).Children(func() {
 							ui.Icon(c, lucide.Plus()).FontSize(15)
 							ui.Text(c, i18n.T("Add model"))
 						}).OnClick(func() {
@@ -218,7 +218,7 @@ func (s *Session) settingsUsage(c *ui.Context) {
 				} else {
 					b = ui.Button(c, label)
 				}
-				b.OnClick(func() { target.loadUsage(option) })
+				b.MinHeight(controlMinHeight(c)).OnClick(func() { target.loadUsage(option) })
 			}
 		})
 		ui.Row(c).Gap(6).Children(func() {
@@ -345,7 +345,7 @@ func (s *Session) settingsAbout(c *ui.Context) {
 	target := s.localSettingsTarget()
 	ui.Column(c).Gap(8).Children(func() {
 		settingsSectionTitle(c, i18n.T("About Roam"), i18n.T("Client and local environment build information."))
-		ui.Column(c).Gap(4).Children(func() {
+		aboutCard(c, 4, func() {
 			aboutRow(c, i18n.T("Client"), i18n.T("Roam ")+appVersion)
 			aboutRow(c, i18n.T("Build"), appBuildNumber)
 			aboutRow(c, i18n.T("Go"), goRuntimeVersion())
@@ -382,16 +382,36 @@ func (s *Session) settingsAbout(c *ui.Context) {
 		ui.Text(c, i18n.T("Remote environments are managed under Environments. This page reports only the client and the Roam server running on this machine.")).
 			FontSize(11).FixedLineHeight(16).TextColor(t.TextMuted).MaxLines(4)
 		if s.manager != nil {
-			ui.Button(c, i18n.T("Manage environments")).OnClick(func() {
+			ui.Button(c, i18n.T("Manage environments")).MinHeight(controlMinHeight(c)).OnClick(func() {
 				s.setSettingsSection("environments")
 			})
 		}
 	})
 }
 
-// aboutRow is one label-value line of the About page.
+// aboutCard groups label-value rows: a surface card on a phone, plain
+// rows with the page's gap on a computer.
+func aboutCard(c *ui.Context, desktopGap float32, build func()) {
+	if compact(c) {
+		ui.Column(c).FillWidth().Gap(10).Padding(12).Radius(12).Background(c.Theme().Surface).Children(build)
+		return
+	}
+	ui.Column(c).Gap(desktopGap).Children(build)
+}
+
+// aboutRow is one label-value line of the About page and account details.
+// On a phone the label sits above its value so long addresses and emails
+// get the full width instead of wrapping beside a fixed label column.
 func aboutRow(c *ui.Context, label, value string) {
 	t := c.Theme()
+	if compact(c) {
+		ui.Column(c).FillWidth().Gap(2).Children(func() {
+			ui.Text(c, label).FontSize(11.5).TextColor(t.TextMuted)
+			ui.Text(c, value).FontSize(13.5).FixedLineHeight(19).TextColor(t.Text).
+				MaxLines(4).Selectable().FillWidth().MinWidth(0)
+		})
+		return
+	}
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(4, 0).Children(func() {
 		ui.Text(c, label).FontSize(12).TextColor(t.TextMuted).Width(90)
 		ui.Text(c, value).FontSize(12).TextColor(t.Text).MaxLines(2).Selectable().Grow(1).MinWidth(0)
@@ -545,7 +565,7 @@ func (s *Session) settingsAccess(c *ui.Context) {
 		s.accessRouteRow(c, "Relay", relayDetail, hasRelay,
 			modeRelay && hasRelay, modeRelay && hasRelay && (!modeDirect || !hasDirect),
 			func(value bool) { toggleRoute(false, value) })
-		if !hasRelay {
+		if !hasRelay || relayAccessNeedsRegistration(target.relayAccess) {
 			faint(c, i18n.T("Remote access (optional)"), 12)
 			s.relayConfigurationCard(c)
 		}
@@ -601,6 +621,21 @@ func (s *Session) accessRouteRow(c *ui.Context, label, detail string, available,
 			faint(c, i18n.T("Not configured"), 11)
 		}
 	})
+}
+
+// relayAccessNeedsRegistration reports whether a saved relay route is
+// failing because the relay no longer knows this environment. The account
+// can remove a computer from Relay, so Access has to offer registering it
+// again instead of only showing a route that keeps retrying.
+func relayAccessNeedsRegistration(status proto.RelayAccessStatus) bool {
+	if !status.Configured {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(status.State)) {
+	case "retrying", "error":
+		return true
+	}
+	return false
 }
 
 // relayConfigurationCard connects this machine to the Relay account the

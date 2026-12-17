@@ -13,6 +13,7 @@ out_abs=$(cd "$out" && pwd -P)
 source_abs=$(cd web && pwd -P)
 if [ "$out_abs" != "$source_abs" ]; then
   cp web/index.html "$out/index.html"
+  cp web/ridge.webp "$out/ridge.webp"
   cp web/app/index.html "$out/app/index.html"
 fi
 for file in \

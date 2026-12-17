@@ -630,7 +630,6 @@ func (s *Session) browserWebView() *mygo.Page {
 		page.OnDidNavigate(func(url string) {
 			s.post(func() {
 				s.browserInput = url
-				s.browserBack, s.browserNext = page.CanGoBack(), page.CanGoForward()
 			})
 		})
 	}

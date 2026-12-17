@@ -55,9 +55,9 @@ func bundledServerPath() string {
 // carry, newest first.
 func bundledServerNames() []string {
 	if runtime.GOOS == "windows" {
-		return []string{"roam-server.exe", "t3go-server.exe", "t3go.exe"}
+		return []string{"roam-server.exe"}
 	}
-	return []string{"roam-server", "t3go-server", "t3go"}
+	return []string{"roam-server"}
 }
 
 // localServerHome is where the local environment server keeps its data:
@@ -118,7 +118,7 @@ func startLocalServer(ctx context.Context, background, lan bool) (*localServer, 
 						return srv, nil
 					}
 					stop := func() { _ = stopLocalServer(base, token) }
-					return &localServer{baseURL: base, token: token, home: home, stop: stop, background: actualBackground,
+					return &localServer{baseURL: base, token: token, stop: stop, background: actualBackground,
 						lan: actualLAN, lanIP: lanAddress()}, nil
 				}
 			}
@@ -187,7 +187,7 @@ func launchLocalServer(ctx context.Context, bin, home string, port int, backgrou
 		}
 		if serverAnswers(base) {
 			if token := readLocalToken(home); token != "" {
-				return &localServer{baseURL: base, token: token, home: home, stop: stop, background: background,
+				return &localServer{baseURL: base, token: token, stop: stop, background: background,
 					lan: lan, lanIP: lanAddress()}, nil
 			}
 		}

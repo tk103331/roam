@@ -190,7 +190,7 @@ func TestUIConnectWithPairLink(t *testing.T) {
 	_, ts, cfg := startEnv(t)
 	link := "roam://pair?url=" + ts.URL + "&token=" + cfg.Token
 
-	entries := map[string]string{"token": link}
+	entries := map[string]string{"env:pending:token": link}
 	post := &testPost{}
 	mgr := newManagerPost(nil, post.Update, memoryStorage(entries))
 	mgr.start()
@@ -218,7 +218,7 @@ func TestUIConnectWithPairLink(t *testing.T) {
 	if session.serverURL != ts.URL {
 		t.Fatalf("serverURL = %q, want %q", session.serverURL, ts.URL)
 	}
-	if v, _ := tester.manager.store.GetItem("serverUrl"); v != ts.URL {
+	if v, _ := session.store.GetItem("serverUrl"); v != ts.URL {
 		t.Fatalf("the storage did not keep the address: %q", v)
 	}
 }

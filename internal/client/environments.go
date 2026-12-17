@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -36,7 +35,6 @@ type EnvironmentProfile struct {
 	Token      string            `json:"token"`
 	Routes     []Route           `json:"routes"`
 	Preference string            `json:"preference,omitempty"` // auto, direct-only, relay-only
-	Legacy     bool              `json:"legacy,omitempty"`
 	// AccountServer marks a profile whose Token is a Relay user token
 	// discovered through account sign-in rather than an environment token.
 	AccountServer string `json:"accountServer,omitempty"`
@@ -161,11 +159,6 @@ func isLoopbackRoute(raw string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
-}
-
-func LegacyEnvironmentID(address string) string {
-	sum := sha256.Sum256([]byte(address))
-	return "legacy-" + base64.RawURLEncoding.EncodeToString(sum[:12])
 }
 
 // ErrIdentityMismatch reports an address that answered, but not as the

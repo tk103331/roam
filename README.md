@@ -92,8 +92,9 @@ Shortcuts (use `Ctrl` outside Apple platforms):
 
 Install Roam manually the first time. Existing pairing links continue to work.
 Roam reuses an existing server directory and database when the Roam paths do not
-yet exist. Accessible desktop client data carries over. On mobile, add the
-environment again with its pairing link.
+yet exist. The client no longer imports environments, drafts or settings saved by the
+old T3Go client. Add each environment again with its pairing link or Relay
+account.
 
 For Relay account access, upgrade the environment servers before the Relay hub
 so they can read the new `X-Roam-Relay-*` headers.
@@ -124,7 +125,7 @@ trust boundaries between accounts, environments, Relay and computers.
 
 | Command | Description |
 | --- | --- |
-| `roam serve [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--quiet]` | Start an environment; `--web` also serves the web client |
+| `roam serve [--home DIR] [--listen HOST:PORT] [--no-auth] [--web DIR] [--relay] [--relay-only] [--connect-relay] [--no-agent] [--quiet]` | Start an environment; `--web` also serves the web client; `--relay-only` serves only the relay, accounts and site |
 | `roam pair [--home DIR] [--listen HOST:PORT] [--json]` | Print the pairing link |
 | `roam doctor [--home DIR]` | Check the database, token, provider CLIs and Git |
 | `roam version` | Print the version and platform |
@@ -234,13 +235,13 @@ script or IDE, and `ROAM_CLIENT_DATA` for an isolated client data directory.
    download page and the update notes agree:
    - `mygo.json` (`version`)
    - `internal/app/settingsview.go` (`appVersion`)
-   - `web/index.html` (the MyGo artifact links and tag)
+   - `web/index.html` (the artifact links and tag)
    - `CHANGELOG.md` (its `## X.Y.Z` section, which the app also shows)
 2. Commit, tag `vX.Y.Z`, and push the tag.
 3. The [release workflow](.github/workflows/release-mygo.yml) runs on the tag:
    it tests the merge, checks the tag matches `mygo.json`, builds Android, macOS and Windows
    with `scripts/release-mygo.sh`, and creates a GitHub Release with the
-   artifacts and `SHA256SUMS` for `Roam-mygo-X.Y.Z-*`.
+   artifacts and `SHA256SUMS` for `Roam-X.Y.Z-*`.
 
 The desktop apps update themselves through MyGo's signed updates: the workflow
 signs each platform's update archive with `MYGO_UPDATER_PRIVATE_KEY` (an Ed25519

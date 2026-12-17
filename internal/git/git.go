@@ -193,60 +193,8 @@ func CreateWorktree(ctx context.Context, dir, path, branch, base string) error {
 
 // RemoveWorktree removes a worktree directory.
 func RemoveWorktree(ctx context.Context, dir, path string) error {
-	return RemoveWorktreeForce(ctx, dir, path, true)
-}
-
-// RemoveWorktreeForce removes a worktree, discarding changes when force.
-func RemoveWorktreeForce(ctx context.Context, dir, path string, force bool) error {
-	args := []string{"worktree", "remove"}
-	if force {
-		args = append(args, "--force")
-	}
-	args = append(args, path)
-	_, err := run(ctx, dir, args...)
+	_, err := run(ctx, dir, "worktree", "remove", "--force", path)
 	return err
-}
-
-// FileChange is one path's tracked line changes.
-type FileChange struct {
-	Path       string
-	Insertions int
-	Deletions  int
-}
-
-// WorkingTree lists the tracked changes from HEAD and the totals, plus
-// whether the branch has an upstream.
-func WorkingTree(ctx context.Context, dir string) (files []FileChange, insertions, deletions int, upstream bool) {
-	if out, err := run(ctx, dir, "diff", "--numstat", "HEAD"); err == nil {
-		for _, line := range strings.Split(out, "\n") {
-			fields := strings.Split(line, "\t")
-			if len(fields) < 3 {
-				continue
-			}
-			ins, _ := strconv.Atoi(fields[0])
-			del, _ := strconv.Atoi(fields[1])
-			files = append(files, FileChange{Path: fields[2], Insertions: ins, Deletions: del})
-			insertions += ins
-			deletions += del
-		}
-	}
-	if out, err := run(ctx, dir, "ls-files", "--others", "--exclude-standard"); err == nil {
-		for _, line := range strings.Split(out, "\n") {
-			if strings.TrimSpace(line) != "" {
-				files = append(files, FileChange{Path: line})
-			}
-		}
-	}
-	if _, err := run(ctx, dir, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"); err == nil {
-		upstream = true
-	}
-	return files, insertions, deletions, upstream
-}
-
-// HasRemote reports whether the checkout has any remote.
-func HasRemote(ctx context.Context, dir string) bool {
-	out, err := run(ctx, dir, "remote")
-	return err == nil && strings.TrimSpace(out) != ""
 }
 
 // CreateRef makes a branch, switching to it when switchRef is set.
@@ -532,15 +480,6 @@ func worktreeBranches(ctx context.Context, dir string) map[string]string {
 	return paths
 }
 
-// Init makes dir a Git repository when it is not one yet.
-func Init(ctx context.Context, dir string) error {
-	if IsRepo(ctx, dir) {
-		return nil
-	}
-	_, err := run(ctx, dir, "init")
-	return err
-}
-
 // GraphCommits lists commits from all refs, newest first, with parents
 // and the labels pointing at them.
 func GraphCommits(ctx context.Context, dir string, limit int) ([]proto.GraphCommit, error) {
@@ -692,21 +631,6 @@ func DiscardPaths(ctx context.Context, dir string, paths []string) error {
 		}
 	}
 	return nil
-}
-
-// UntrackedPaths lists files Git does not track yet.
-func UntrackedPaths(ctx context.Context, dir string) map[string]bool {
-	out, err := run(ctx, dir, "ls-files", "--others", "--exclude-standard")
-	if err != nil {
-		return nil
-	}
-	paths := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.TrimSpace(line) != "" {
-			paths[line] = true
-		}
-	}
-	return paths
 }
 
 // ListPullRequests lists the branch's pull requests, open and closed.
