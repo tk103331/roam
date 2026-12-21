@@ -34,12 +34,14 @@ type Manager struct {
 	defaultID string
 	adding    bool
 
-	sessions    map[string]*Session
-	active      *Session
-	pending     *Session
-	pendingOpen bool
-	forgetID    string
-	forgetOpen  bool
+	sessions     map[string]*Session
+	active       *Session
+	history      []threadVisit
+	historyIndex int
+	pending      *Session
+	pendingOpen  bool
+	forgetID     string
+	forgetOpen   bool
 
 	// localStarting is set while the packaged environment server starts,
 	// and localID names this machine's own environment once it answers.

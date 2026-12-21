@@ -72,18 +72,71 @@ func (s *Session) saveClientAppearance(prefs clientAppearance) {
 // frame, so a change of the setting, or of the desktop's light or dark,
 // shows at once.
 func themeFor(prefs clientAppearance, system *ui.Theme) *ui.Theme {
-	t := system
+	var base ui.Theme
 	switch prefs.Theme {
 	case "light":
-		t = ui.LightTheme()
+		base = *ui.LightTheme()
 	case "dark":
-		t = ui.DarkTheme()
+		base = *ui.DarkTheme()
+	default:
+		if system != nil {
+			base = *system
+		} else {
+			base = *ui.LightTheme()
+		}
 	}
+	t := &base
 	if prefs.Accent != "" {
 		t = t.WithAccent(ui.Hex(prefs.Accent))
 	}
 	t.Radius = 7
 	return t
+}
+
+// applyRoamPalette sets the base colors for compact layouts.
+func applyRoamPalette(t *ui.Theme) {
+	if t.Spacing <= 0 {
+		t.Spacing = 4
+	}
+	if t.Dark {
+		t.Background = ui.Hex("#181715")
+		t.Surface = ui.Hex("#22211e")
+		t.SurfaceHover = ui.Hex("#2c2a27")
+		t.SurfacePressed = ui.Hex("#37342f")
+		t.Border = ui.Hex("#3a3732")
+		t.Text = ui.Hex("#f3f0ea")
+		t.TextMuted = ui.Hex("#a39c92")
+		t.Scrollbar = ui.RGBA(255, 255, 255, 0.32)
+	} else {
+		t.Background = ui.Hex("#ffffff")
+		t.Surface = ui.Hex("#f7f6f3")
+		t.SurfaceHover = ui.Hex("#eeebe6")
+		t.SurfacePressed = ui.Hex("#e4e0d9")
+		t.Border = ui.Hex("#e6e2dc")
+		t.Text = ui.Hex("#1c1917")
+		t.TextMuted = ui.Hex("#78716c")
+		t.Scrollbar = ui.RGBA(0, 0, 0, 0.28)
+	}
+}
+
+func applyDesktopPalette(t *ui.Theme) {
+	if t.Dark {
+		t.Background = ui.Hex("#191a1c")
+		t.Surface = ui.Hex("#212225")
+		t.SurfaceHover = ui.Hex("#2b2d30")
+		t.SurfacePressed = ui.Hex("#383a3e")
+		t.Border = ui.Hex("#36383c")
+		t.Text = ui.Hex("#f1f2f3")
+		t.TextMuted = ui.Hex("#aaaeb5")
+	} else {
+		t.Background = ui.Hex("#fdfdfd")
+		t.Surface = ui.Hex("#f7f8f9")
+		t.SurfaceHover = ui.Hex("#edeef0")
+		t.SurfacePressed = ui.Hex("#e3e5e7")
+		t.Border = ui.Hex("#e4e6e9")
+		t.Text = ui.Hex("#242629")
+		t.TextMuted = ui.Hex("#6b7078")
+	}
 }
 
 // markdownTheme colors a Markdown view with the window's theme, in the

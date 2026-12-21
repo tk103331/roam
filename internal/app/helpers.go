@@ -195,23 +195,54 @@ func droppedPaths(uris []string) []string {
 	return paths
 }
 
-// mentionPaths reads the @ paths in the draft without duplicates.
-func mentionPaths(draft string) []string {
-	var paths []string
+func fileMention(path string) string {
+	if strings.IndexFunc(path, unicode.IsSpace) >= 0 || strings.Contains(path, `"`) || strings.TrimRight(path, ".,;:!?)]") != path {
+		return "@" + strconv.Quote(path)
+	}
+	return "@" + path
+}
+
+type draftMention struct {
+	path       string
+	start, end int
+}
+
+// Keep byte offsets so removing a chip preserves the rest of a multiline
+// draft, including other references whose paths share a prefix.
+func draftMentions(draft string) []draftMention {
+	if !strings.Contains(draft, "@") {
+		return nil
+	}
+	var mentions []draftMention
 	seen := map[string]bool{}
-	for _, field := range strings.Fields(draft) {
-		path := strings.TrimPrefix(field, "@")
-		if path == field || path == "" {
-			continue
+	for rest := strings.TrimLeftFunc(draft, unicode.IsSpace); rest != ""; rest = strings.TrimLeftFunc(rest, unicode.IsSpace) {
+		start := len(draft) - len(rest)
+		var path string
+		var size int
+		if strings.HasPrefix(rest, `@"`) {
+			if quoted, err := strconv.QuotedPrefix(rest[1:]); err == nil {
+				path, _ = strconv.Unquote(quoted)
+				size = 1 + len(quoted)
+			}
 		}
-		path = strings.TrimRight(path, ".,;:!?)]")
+		if size == 0 {
+			size = strings.IndexFunc(rest, unicode.IsSpace)
+			if size < 0 {
+				size = len(rest)
+			}
+			if rest[0] == '@' {
+				path = strings.TrimRight(rest[1:size], ".,;:!?)]")
+				size = 1 + len(path)
+			}
+		}
+		rest = rest[size:]
 		if path == "" || seen[path] {
 			continue
 		}
 		seen[path] = true
-		paths = append(paths, path)
+		mentions = append(mentions, draftMention{path, start, start + size})
 	}
-	return paths
+	return mentions
 }
 
 // slashQuery reports the command being typed after a leading slash.

@@ -321,6 +321,24 @@ func (s *Session) settingsShortcuts(c *ui.Context) {
 		{"Return", i18n.T("Open the selected item")},
 		{"Esc", i18n.T("Close a dialog")},
 	}
+	if !compact(c) {
+		shortcuts = append(shortcuts,
+			[2]string{"⌘P", i18n.T("Quick open file")},
+			[2]string{"Ctrl G", i18n.T("Go to line")},
+			[2]string{"⌘⇧F", i18n.T("Search threads")},
+			[2]string{"⌘F", i18n.T("Find in thread")},
+			[2]string{"⌘L", i18n.T("Focus message composer")},
+			[2]string{"⌘G", i18n.T("Next matching message")},
+			[2]string{"⌘⇧G", i18n.T("Previous matching message")},
+			[2]string{"⌘[", i18n.T("Previous thread")},
+			[2]string{"⌘]", i18n.T("Next thread")},
+			[2]string{"Ctrl Tab", i18n.T("Next panel tab")},
+			[2]string{"Ctrl ⇧ Tab", i18n.T("Previous panel tab")},
+			[2]string{"⌘⇧B", i18n.T("Toggle right panel")})
+		for _, shortcut := range desktopSurfaceShortcuts {
+			shortcuts = append(shortcuts, [2]string{shortcut.label, s.surfaceTitle(shortcut.name)})
+		}
+	}
 	ui.Column(c).Gap(4).Children(func() {
 		settingsSectionTitle(c, i18n.T("Shortcuts"),
 			i18n.T("Keyboard shortcuts on this platform; Ctrl replaces ⌘ outside Apple platforms."))
@@ -328,10 +346,8 @@ func (s *Session) settingsShortcuts(c *ui.Context) {
 			for _, shortcut := range shortcuts {
 				shortcut := shortcut
 				ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(6, 4).Children(func() {
-					ui.Column(c).Width(64).Padding(2, 6).Radius(5).Background(t.Surface).Children(func() {
-						ui.Text(c, shortcut[0]).FontSize(10.5).FontWeight(500).TextColor(t.Text)
-					})
-					ui.Text(c, shortcut[1]).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+					ui.Text(c, shortcut[1]).FontSize(13).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+					keycap(c, shortcut[0])
 				})
 			}
 		})

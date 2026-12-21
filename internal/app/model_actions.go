@@ -638,13 +638,6 @@ func (s *Session) applyEvent(e proto.Event) {
 			return
 		}
 		s.removeThread(e.ThreadID)
-		if s.selected == e.ThreadID {
-			s.selected = ""
-			s.draft = ""
-			s.attachments = nil
-			s.messages = nil
-			s.detail = proto.ThreadDetail{}
-		}
 	case proto.EventApproval:
 		if request, ok := decodeData[proto.ApprovalRequest](e.Data); ok && request.ID != "" {
 			s.addApproval(request)
@@ -660,7 +653,16 @@ func (s *Session) applyEvent(e proto.Event) {
 			s.settings = settings
 		}
 	case proto.EventTerminalExit:
-		s.loadTerminalSessions()
+		if exit, ok := decodeData[map[string]string](e.Data); ok && exit["threadId"] == s.selected {
+			for i := range s.terminals {
+				if s.terminals[i].ID == exit["sessionId"] {
+					s.terminals[i].Exited = true
+					if s.terminalSession.ID == exit["sessionId"] {
+						s.terminalSession = s.terminals[i]
+					}
+				}
+			}
+		}
 	case proto.EventProject:
 		if p, ok := decodeData[proto.Project](e.Data); ok && p.ID != "" {
 			s.upsertProject(p)
@@ -700,6 +702,7 @@ func (s *Session) applyEvent(e proto.Event) {
 		}
 		if e.ThreadID == s.selected {
 			s.running = false
+			s.checkoutChanged()
 			s.maybeFlush(e.ThreadID)
 			if run, ok := decodeData[proto.Run](e.Data); ok {
 				d := s.detail
@@ -820,6 +823,7 @@ func (s *Session) removeProject(id string) {
 	var dropped []string
 	for _, t := range s.threads {
 		if t.ProjectID == id {
+			delete(s.transcriptByID, t.ID)
 			dropped = append(dropped, t.ID)
 			continue
 		}
@@ -829,16 +833,19 @@ func (s *Session) removeProject(id string) {
 	s.threads = keptThreads
 	for _, id := range dropped {
 		if s.selected == id {
-			s.selected = ""
-			s.messages = nil
-			s.detail = proto.ThreadDetail{}
-			s.running = false
+			s.draft, s.attachments = "", nil
+			s.selectThread("")
 			break
 		}
 	}
 }
 
 func (s *Session) removeThread(id string) {
+	delete(s.transcriptByID, id)
+	if s.selected == id && id != "" {
+		s.draft, s.attachments = "", nil
+		s.selectThread("")
+	}
 	list := s.threads
 	next := make([]proto.Thread, 0, len(list))
 	for _, t := range list {
@@ -871,6 +878,7 @@ func (s *Session) removeThread(id string) {
 }
 
 func (s *Session) applyMessage(m proto.Message) {
+	s.find.dirty = true
 	list := s.messages
 	next := make([]proto.Message, len(list), len(list)+1)
 	copy(next, list)
@@ -895,6 +903,7 @@ func (s *Session) applyDelta(d proto.MessageDelta) {
 		if next[i].ID == d.MessageID {
 			next[i].Content += d.Delta
 			s.messages = next
+			s.find.appended(next[i])
 			return
 		}
 	}

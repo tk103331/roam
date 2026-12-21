@@ -12,6 +12,7 @@ import (
 
 	"github.com/tk103331/roam/internal/app/icons/lucide"
 	"github.com/tk103331/roam/internal/i18n"
+	"github.com/tk103331/roam/internal/proto"
 )
 
 // appID identifies Roam packages and fresh client installations.
@@ -77,6 +78,11 @@ func (a *clientApp) root(c *ui.Context) {
 		active.narrow = compact(c)
 	}
 	t := themeFor(a.manager.appearance, c.Theme())
+	if compactView {
+		applyRoamPalette(t)
+	} else if !c.Preferences().HighContrast {
+		applyDesktopPalette(t)
+	}
 	c.SetTheme(t)
 	if a.win != nil {
 		source := mygo.ThemeLight
@@ -90,6 +96,9 @@ func (a *clientApp) root(c *ui.Context) {
 	}
 	if active := a.manager.active; active != nil {
 		active.md.Theme = markdownTheme(*t)
+		if !compactView {
+			active.md.Theme.FontSize = 14.5
+		}
 	}
 	a.shortcuts(c)
 	a.manager.view(c)
@@ -108,8 +117,83 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		active.openSettings()
 	}
+	interactiveSurface := active.rightOpen && (active.surface == "terminal" || active.surface == "browser")
+	desktop := !compact(c) && !active.showPalette && !active.showSettings && !active.showNewThread
+	if desktop && active.rightOpen && len(active.tabs) > 1 {
+		switch {
+		case c.Shortcut(ui.Ctrl, ui.KeyTab):
+			active.cycleSurface(1)
+			return
+		case c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab):
+			active.cycleSurface(-1)
+			return
+		}
+	}
+	if desktop && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
+		if !active.sidebarOpen {
+			active.setSidebarOpen(true)
+		}
+		active.sidebarSearch.SelectAll(c)
+		return
+	}
+	if desktop && active.selected != "" && !interactiveSurface {
+		if c.Shortcut(ui.Cmd, ui.KeyP) {
+			active.openFilePicker()
+			return
+		}
+		if c.Shortcut(ui.Cmd, ui.KeyL) {
+			active.rightExpanded = false
+			active.composerHandle.Focus(c)
+			return
+		}
+	}
+	if desktop && active.selected != "" && !active.rightExpanded && !active.panelHandle.FocusWithin(c) {
+		if c.Shortcut(ui.Cmd, ui.KeyF) {
+			if !active.find.open {
+				active.find.returnToComposer = active.composerHandle.Focused(c)
+			}
+			active.openThreadFind()
+			return
+		}
+		if active.find.open && c.Shortcut(ui.Cmd, ui.KeyG) {
+			active.find.move(1)
+			return
+		}
+		if active.find.open && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
+			active.find.move(-1)
+			return
+		}
+	}
+	if desktop && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) {
+		if !c.ShortcutRepeated() {
+			active.setRightOpen(!active.rightOpen)
+		}
+		return
+	}
+	if desktop && !interactiveSurface {
+		if c.Shortcut(ui.Cmd, ui.KeyBracketLeft) {
+			a.manager.navigateThread(-1)
+			return
+		}
+		if c.Shortcut(ui.Cmd, ui.KeyBracketRight) {
+			a.manager.navigateThread(1)
+			return
+		}
+	}
 	if c.FocusTakesText() {
 		return
+	}
+	// A visible terminal or browser takes its own keystrokes, so surface
+	// shortcuts step aside while either has the reader's focus.
+	if desktop && active.selected != "" && !interactiveSurface {
+		for _, shortcut := range desktopSurfaceShortcuts {
+			if c.Shortcut(0, shortcut.key) {
+				if !c.ShortcutRepeated() {
+					active.showSurface(shortcut.name)
+				}
+				return
+			}
+		}
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyN) {
 		active.openNewThread()
@@ -183,6 +267,7 @@ func (m *Manager) workspace(c *ui.Context) {
 		narrowLayout(c, a)
 		return
 	}
+	m.recordThread()
 	if a.sidebarOpen {
 		width, _ := c.Size()
 		shown, _, _ := a.desktopPaneWidths(width)
@@ -206,6 +291,10 @@ func (m *Manager) workspace(c *ui.Context) {
 // mainPane is the sidebar's other side: the conversation, and the
 // surfaces panel when it is open.
 func (s *Session) mainPane(c *ui.Context) {
+	if s.rightOpen && s.rightExpanded {
+		rightPanel(c, s)
+		return
+	}
 	if s.rightOpen {
 		width, _ := c.Size()
 		sidebarWidth, conversationWidth, _ := s.desktopPaneWidths(width)
@@ -233,6 +322,9 @@ func (s *Session) mainPane(c *ui.Context) {
 func (s *Session) middleRoom(c *ui.Context) float32 {
 	width, _ := c.Size()
 	_, room, _ := s.desktopPaneWidths(width)
+	if s.workspaceCardVisible(c) {
+		room -= workspaceCardWidth + workspaceCardInset
+	}
 	return room
 }
 
@@ -393,7 +485,12 @@ func (s *Session) content(c *ui.Context) {
 		welcome(c, s)
 		return
 	}
-	s.threadPane(c)
+	ui.Row(c).Fill().Children(func() {
+		ui.Box(c).Grow(1).MinWidth(0).FillHeight().Clip().Children(func() { s.threadPane(c) })
+		if s.workspaceCardVisible(c) {
+			s.workspaceCard(c)
+		}
+	})
 }
 
 // welcome is what an environment with nothing open shows.
@@ -434,26 +531,45 @@ func (s *Session) header(c *ui.Context) {
 	if !s.rightOpen {
 		right += bar.Right
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Height(windowTitleBarHeight(c)).Shrink(0).
-		Padding(6, right, 6, left).DragWindow().
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		toggle := toolbarButton(c, "").Label(i18n.T("Toggle sidebar")).
-			Size(30, 30).Padding(0).Shrink(0).Tooltip(i18n.T("Toggle sidebar")).Children(func() {
-			ui.Icon(c, lucide.PanelLeft()).FontSize(16)
-		})
-		if toggle.Clicked() {
-			s.setSidebarOpen(!s.sidebarOpen)
-		}
+	ui.Row(c).AlignItems(ui.Center).Gap(6).Height(windowTitleBarHeight(c)).Shrink(0).
+		Padding(6, right, 6, left).DragWindow().Children(func() {
 		if !s.sidebarOpen {
-			toggle.Background(t.SurfaceHover)
+			s.sidebarToggle(c)
+		}
+		width, _ := c.Size()
+		_, room, _ := s.desktopPaneWidths(width)
+		showHistory := s.manager != nil && !s.showNewThread && room-left-right >= 420
+		if showHistory {
+			s.manager.historyButtons(c)
 		}
 		s.headerTitle(c)
 		if s.detail.Thread.ID != "" && !s.showNewThread {
-			s.branchMenuButton(c)
+			if !s.workspaceCardVisible(c) && s.detail.Git != nil && s.detail.Git.Repo {
+				s.branchMenuButton(c)
+			}
+			if s.workspaceCardFits(c) {
+				iconBtnSel(c, lucide.FileText(), i18n.T("Toggle workspace details"), !s.workspaceHidden, func() {
+					s.workspaceHidden = !s.workspaceHidden
+				}).Shrink(0)
+			}
 			toolbarButton(c, "").Label(i18n.T("Thread actions")).
 				Size(30, 30).Padding(0).Shrink(0).Tooltip(i18n.T("Thread actions")).Children(func() {
 				ui.Icon(c, lucide.Ellipsis()).FontSize(16)
 			}).PopoverMenuButton(func(m *ui.Menu) {
+				if !showHistory && s.manager != nil {
+					_, prev := s.manager.historyTarget(-1)
+					_, next := s.manager.historyTarget(1)
+					if m.Item(i18n.T("Previous thread")).Shortcut(ui.Cmd, ui.KeyBracketLeft).Disabled(prev == nil).Chosen() {
+						s.manager.navigateThread(-1)
+					}
+					if m.Item(i18n.T("Next thread")).Shortcut(ui.Cmd, ui.KeyBracketRight).Disabled(next == nil).Chosen() {
+						s.manager.navigateThread(1)
+					}
+					m.Separator()
+				}
+				if m.Item(i18n.T("Find in thread")).Shortcut(ui.Cmd, ui.KeyF).Chosen() {
+					s.openThreadFind()
+				}
 				if m.Item(i18n.T("Run history")).Chosen() {
 					s.openRuns()
 				}
@@ -467,7 +583,7 @@ func (s *Session) header(c *ui.Context) {
 				s.threadMenu(m, s.detail.Thread)
 			})
 		}
-		right := toolbarButton(c, "").Label(i18n.T("Toggle right panel")).
+		right := toolbarButton(c, "").Label(i18n.T("Toggle right panel")).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyB).
 			Size(30, 30).Padding(0).Shrink(0).Tooltip(i18n.T("Toggle right panel")).Children(func() {
 			ui.Icon(c, lucide.PanelRight()).FontSize(16)
 		})
@@ -485,10 +601,7 @@ func (s *Session) headerTitle(c *ui.Context) {
 	t := c.Theme()
 	if s.showNewThread && !compact(c) {
 		ui.Row(c).AlignItems(ui.Center).Gap(7).Grow(1).MinWidth(0).Children(func() {
-			brandWordmark(c, 17)
-			faint(c, "/", 12)
-			text(c, i18n.T("New thread"), 12.5, t.Text, 500)
-			ui.Spacer(c)
+			text(c, i18n.T("New thread"), 14, t.Text, 600).SingleLine().Grow(1).MinWidth(0)
 			if toolbarButton(c, i18n.T("Cancel")).Clicked() {
 				s.showNewThread = false
 			}
@@ -502,27 +615,61 @@ func (s *Session) headerTitle(c *ui.Context) {
 		})
 		return
 	}
+	width, _ := c.Size()
+	_, room, _ := s.desktopPaneWidths(width)
+	projectName := ""
+	if project, ok := s.projectByID(d.Thread.ProjectID); ok {
+		projectName = project.Name
+	}
 	ui.Row(c).AlignItems(ui.Center).Gap(7).Grow(1).MinWidth(0).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, d.Thread.Title).FontSize(13.5).FontWeight(600).TextColor(t.Text).
-				SingleLine().FillWidth().MinWidth(0).Tooltip(d.Thread.Title)
+		if projectName != "" && room >= 420 {
+			projectTile(c, projectName, 17)
+		}
+		if projectName != "" && room >= 600 {
+			ui.Text(c, projectName).FontSize(13.5).FontWeight(500).TextColor(t.TextMuted).
+				SingleLine().MaxWidth(130).MinWidth(0).Tooltip(projectName)
+			faint(c, "/", 12)
+		}
+		ui.Text(c, d.Thread.Title).FontSize(14).FontWeight(600).TextColor(t.Text).
+			SingleLine().Grow(1).MinWidth(0).Tooltip(d.Thread.Title)
+		if !s.workspaceCardVisible(c) {
 			s.environmentStatus(c)
-		})
+		}
 	})
 }
 
-// environmentStatus is one quiet line under the title: the environment
-// and how it is reached.
+// projectByID finds one of the environment's projects.
+func (s *Session) projectByID(id string) (proto.Project, bool) {
+	if id == "" {
+		return proto.Project{}, false
+	}
+	for _, project := range s.projects {
+		if project.ID == id {
+			return project, true
+		}
+	}
+	return proto.Project{}, false
+}
+
+// environmentStatus is the quiet route chip beside the title: the
+// environment and how it is reached. Narrow panes keep only its glyph.
 func (s *Session) environmentStatus(c *ui.Context) {
 	t := c.Theme()
 	kind, label := s.connectionStatus()
 	if label == "" {
 		return
 	}
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Tooltip(label).Children(func() {
+	width, _ := c.Size()
+	_, room, _ := s.desktopPaneWidths(width)
+	showLabel := room >= 560
+	chip := ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Tooltip(label)
+	if showLabel {
+		chip.Padding(2, 6).Radius(6).Background(t.Surface)
+	}
+	chip.Children(func() {
 		// How the environment is reached is a route type: its glyph says
 		// whether the client talks to it directly or through Relay, and
-		// the tooltip keeps the words.
+		// the label keeps the words when there is room.
 		switch kind {
 		case "direct", "connected":
 			ui.Icon(c, lucide.Link()).FontSize(12).TextColor(t.TextMuted)
@@ -532,20 +679,32 @@ func (s *Session) environmentStatus(c *ui.Context) {
 			if s.offline {
 				ui.Icon(c, lucide.CloudOff()).FontSize(11).TextColor(t.TextMuted)
 			}
-			text(c, label, 10, t.TextMuted).SingleLine().MinWidth(0)
+		}
+		if showLabel {
+			text(c, label, 10.5, t.TextMuted).SingleLine()
 		}
 	})
 }
 
-// branchMenuButton shows and switches the thread's branch.
-func (s *Session) branchMenuButton(c *ui.Context) {
+func (s *Session) currentBranchLabel() string {
 	branch := s.detail.Thread.Branch
 	if s.detail.Git != nil && s.detail.Git.Branch != "" {
 		branch = s.detail.Git.Branch
 	}
 	if branch == "" {
-		branch = "detached"
+		branch = i18n.T("Detached HEAD")
 	}
+	return branch
+}
+
+func (s *Session) showBranchPicker() {
+	s.showBranches = true
+	s.loadBranches(s.selected)
+}
+
+// branchMenuButton shows and switches the thread's branch.
+func (s *Session) branchMenuButton(c *ui.Context) {
+	branch := s.currentBranchLabel()
 	width, _ := c.Size()
 	_, room, _ := s.desktopPaneWidths(width)
 	toolbarButton(c, "").Label(i18n.T("Branch") + " " + branch).Shrink(0).Tooltip(branch).Children(func() {
@@ -553,8 +712,5 @@ func (s *Session) branchMenuButton(c *ui.Context) {
 		if room >= 600 {
 			ui.Text(c, branch).SingleLine().MaxWidth(140)
 		}
-	}).OnClick(func() {
-		s.showBranches = true
-		s.loadBranches(s.selected)
-	})
+	}).OnClick(s.showBranchPicker)
 }

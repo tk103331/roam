@@ -19,57 +19,127 @@ import (
 	"github.com/tk103331/roam/internal/proto"
 )
 
+// surfaceShortcut binds one single-key desktop shortcut to a surface.
+type surfaceShortcut struct {
+	name  string
+	label string
+	key   ui.Key
+}
+
+// desktopSurfaceShortcuts are the quick keys shown on the surface
+// picker and in the shortcuts settings page.
+var desktopSurfaceShortcuts = []surfaceShortcut{
+	{"browser", "B", ui.KeyB},
+	{"terminal", "T", ui.KeyT},
+	{"files", "F", ui.KeyF},
+	{"diff", "D", ui.KeyD},
+	{"graph", "G", ui.KeyG},
+	{"pr", "P", ui.KeyP},
+	{"preview", "V", ui.KeyV},
+	{"device", "M", ui.KeyM},
+	{"sidechat", "S", ui.KeyS},
+}
+
+// keycap draws a single keyboard key as a small rounded cap.
+func keycap(c *ui.Context, label string) ui.Element {
+	t := c.Theme()
+	return ui.Box(c).MinWidth(21).Height(21).Padding(0, 5).Radius(5).
+		Background(t.SurfaceHover).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(t.TextMuted).
+			Font("monospace").SingleLine()
+	})
+}
+
 // rightPanel is the surfaces panel on the right of the conversation: the
 // files, the terminal, the pull requests and the other surfaces the
 // thread works with.
 func rightPanel(c *ui.Context, s *Session) {
 	t := c.Theme()
-	ui.Column(c).Fill().Background(t.Background).Children(func() {
+	left := float32(8)
+	if s.rightExpanded && !s.sidebarOpen {
+		left += c.TitleBar().Left
+	}
+	width, _ := c.Size()
+	_, _, panel := s.desktopPaneWidths(width)
+	labelWidth := float32(145)
+	if !s.rightExpanded && len(s.tabs) > 1 {
+		// Reserve the tab strip controls and the selected tab's close button.
+		labelWidth = min(labelWidth, max(36, panel-219-c.TitleBar().Right))
+	}
+	ui.Column(c).Bind(&s.panelHandle).Fill().Background(t.Background).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Height(windowTitleBarHeight(c)).Shrink(0).Gap(4).
-			Padding(6, c.TitleBar().Right+8, 6, 8).DragWindow().
-			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+			Padding(6, c.TitleBar().Right+8, 6, left).DragWindow().Children(func() {
+			if s.rightExpanded && !s.sidebarOpen {
+				s.sidebarToggle(c)
+			}
 			ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 					tabs := s.tabs
 					if len(tabs) == 0 {
-						text(c, i18n.T("Surfaces"), 13, t.Text, 600).MarginStart(4)
+						text(c, i18n.T("Surfaces"), 13, t.TextMuted, 500).MarginStart(6)
 					}
 					for _, name := range tabs {
 						name := name
 						selected := name == s.surface
-						tab := ui.Row(c).AlignItems(ui.Center).Gap(0).Padding(0, 3, 0, 0).
+						title := s.surfaceTitle(name)
+						tab := ui.Row(c.Key(name)).AlignItems(ui.Center).Gap(0).Padding(0, 3, 0, 0).
 							Radius(7).Shrink(0).Children(func() {
-							b := toolbarButton(c, "").Label(s.surfaceTitle(name)).Children(func() {
+							b := toolbarButton(c, "").Label(title).Children(func() {
 								color := t.TextMuted
 								if selected {
 									color = t.Text
 								}
 								ui.Icon(c, s.surfaceIcon(name)).FontSize(12).TextColor(color)
-								ui.Text(c, s.surfaceTitle(name)).FontSize(12).TextColor(color).SingleLine()
+								ui.Text(c, title).FontSize(12).TextColor(color).SingleLine().MaxWidth(labelWidth)
 							})
+							if doc := s.fileTabs[name]; doc != nil {
+								b.Tooltip(doc.file.Path).ContextMenu(s.fileTabMenu(name))
+							}
 							b.OnClick(func() { s.openSurface(name) })
-							iconBtn(c, lucide.X(), i18n.T("Close ")+s.surfaceTitle(name), func() {
+							iconBtn(c, lucide.X(), i18n.T("Close ")+title, func() {
 								s.closeSurface(name)
 							}).Size(22, 22).MinHeight(0).Radius(5)
 						})
 						if selected {
 							tab.Background(t.Surface)
+							if s.revealTab {
+								tab.ScrollIntoView()
+								s.revealTab = false
+							}
 						}
 					}
 				})
 			})
+			if len(s.tabs) > 1 {
+				iconBtn(c, lucide.ChevronDown(), i18n.T("Open tabs"), nil).PopoverMenuButton(func(m *ui.Menu) {
+					for _, name := range s.tabs {
+						label := s.surfaceTitle(name)
+						if tab := s.fileTabs[name]; tab != nil {
+							label = tab.file.Path
+						}
+						if m.Item(label).Checked(name == s.surface).Chosen() {
+							s.openSurface(name)
+						}
+					}
+				})
+			}
 			iconBtn(c, lucide.Plus(), i18n.T("Add surface"), nil).PopoverMenuButton(func(m *ui.Menu) {
-				for _, name := range []string{"files", "terminal", "pr", "diff", "graph", "preview", "device", "sidechat", "browser"} {
-					name := name
-					if name == s.surface {
+				for _, shortcut := range desktopSurfaceShortcuts {
+					if shortcut.name == s.surface {
 						continue
 					}
-					if m.Item(s.surfaceTitle(name)).Chosen() {
-						s.openSurface(name)
+					item := m.Item(s.surfaceTitle(shortcut.name)).Shortcut(0, shortcut.key)
+					if item.Chosen() {
+						s.openSurface(shortcut.name)
 					}
 				}
 			})
-			iconBtn(c, lucide.X(), i18n.T("Close right panel"), func() { s.setRightOpen(false) })
+			if s.rightExpanded {
+				iconBtn(c, lucide.Minimize(), i18n.T("Restore split view"), func() { s.rightExpanded, s.revealTab = false, true })
+			} else {
+				iconBtn(c, lucide.Maximize(), i18n.T("Expand right panel"), func() { s.rightExpanded = true })
+			}
+			iconBtn(c, lucide.PanelRight(), i18n.T("Close right panel"), func() { s.setRightOpen(false) }).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyB)
 		})
 		ui.Box(c).Grow(1).FillWidth().Clip().Children(func() {
 			s.surfaceView(c)
@@ -79,16 +149,20 @@ func rightPanel(c *ui.Context, s *Session) {
 
 // surfaceTitle names a surface the way its tab does.
 func (s *Session) surfaceTitle(name string) string {
+	if tab := s.fileTabs[name]; tab != nil {
+		base := path.Base(tab.file.Path)
+		for _, other := range s.fileTabs {
+			if other != tab && path.Base(other.file.Path) == base {
+				return tab.file.Path
+			}
+		}
+		return base
+	}
 	switch name {
 	case "files":
 		return i18n.T("Files")
 	case "diff":
 		return i18n.T("Diff")
-	case "file":
-		if s.fileTabPath != "" {
-			return path.Base(s.fileTabPath)
-		}
-		return i18n.T("File")
 	case "patch":
 		if s.patchDiffShort != "" {
 			return i18n.T("Diff") + " · " + s.patchDiffShort
@@ -99,9 +173,9 @@ func (s *Session) surfaceTitle(name string) string {
 	case "pr":
 		return i18n.T("Pull request")
 	case "browser":
-		return "Browser"
+		return i18n.T("Browser")
 	case "preview":
-		return "Preview"
+		return i18n.T("Preview")
 	case "terminal":
 		return i18n.T("Terminal")
 	case "device":
@@ -114,13 +188,14 @@ func (s *Session) surfaceTitle(name string) string {
 
 // surfaceIcon picks a surface tab's glyph.
 func (s *Session) surfaceIcon(name string) *ui.SVG {
+	if s.fileTabs[name] != nil {
+		return lucide.FileText()
+	}
 	switch name {
 	case "files":
 		return lucide.Folder()
 	case "diff", "patch":
 		return lucide.GitCompare()
-	case "file":
-		return lucide.FileText()
 	case "graph":
 		return lucide.GitBranch()
 	case "pr":
@@ -141,6 +216,10 @@ func (s *Session) surfaceIcon(name string) *ui.SVG {
 
 // surface draws the pane the tab strip chose.
 func (s *Session) surfaceView(c *ui.Context) {
+	if tab := s.fileTabs[s.surface]; tab != nil {
+		s.fileTabSurface(c, s.surface, tab)
+		return
+	}
 	switch s.surface {
 	case "files":
 		s.filesSurface(c)
@@ -160,8 +239,6 @@ func (s *Session) surfaceView(c *ui.Context) {
 		s.workingDiffSurface(c)
 	case "patch":
 		s.patchDiffSurface(c)
-	case "file":
-		s.fileTabSurface(c)
 	case "graph":
 		s.graphSurface(c)
 	default:
@@ -172,24 +249,19 @@ func (s *Session) surfaceView(c *ui.Context) {
 // surfacePicker keeps an empty panel useful after its last tab closes.
 func (s *Session) surfacePicker(c *ui.Context) {
 	t := c.Theme()
+	_, height := c.Size()
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(28, 20).Gap(16).Children(func() {
-			ui.Column(c).Gap(6).Children(func() {
-				ui.Icon(c, lucide.PanelRight()).FontSize(24).TextColor(t.TextMuted)
-				text(c, i18n.T("Open a surface"), 14, t.Text, 600)
-				ui.Text(c, i18n.T("Explore your workspace alongside the conversation.")).
-					FontSize(12).FixedLineHeight(18).TextColor(t.TextMuted)
-			})
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				for _, name := range []string{"files", "terminal", "diff", "graph", "pr", "preview", "device", "sidechat", "browser"} {
-					name := name
-					toolbarButton(c, "").Label(s.surfaceTitle(name)).FillWidth().MinHeight(36).
-						Children(func() {
-							ui.Icon(c, s.surfaceIcon(name)).FontSize(15).TextColor(t.TextMuted)
-							ui.Text(c, s.surfaceTitle(name)).FontSize(12)
-							ui.Spacer(c)
-							ui.Icon(c, lucide.ChevronRight()).FontSize(12).TextColor(t.TextMuted)
-						}).OnClick(func() { s.openSurface(name) })
+		ui.Column(c).FillWidth().MinHeight(height-windowTitleBarHeight(c)).Center().Padding(12, 20, 40, 20).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(312).Gap(2).Children(func() {
+				text(c, i18n.T("Open a surface"), 15, t.Text, 600).AlignSelf(ui.Center).Margin(0, 0, 11, 0)
+				for _, shortcut := range desktopSurfaceShortcuts {
+					title := s.surfaceTitle(shortcut.name)
+					toolbarButton(c, "").Label(title).FillWidth().MinHeight(max(34, controlMinHeight(c))).
+						Padding(6, 10).Gap(10).KeyShortcuts(0, shortcut.key).Children(func() {
+						ui.Icon(c, s.surfaceIcon(shortcut.name)).FontSize(16).TextColor(t.Text)
+						text(c, title, 14, t.Text).SingleLine().Grow(1).MinWidth(0)
+						keycap(c, shortcut.label)
+					}).OnClick(func() { s.openSurface(shortcut.name) })
 				}
 			})
 		})
@@ -208,31 +280,22 @@ func (s *Session) filesSurface(c *ui.Context) {
 	if s.fileSelected != "" {
 		file := s.file
 		ui.Column(c).Fill().Padding(10).Gap(6).Children(func() {
-			s.fileViewerHeader(c, s.fileSelected, file, func() {
-				s.fileSelected, s.file = "", proto.WorkspaceFile{}
-			}, nil)
-			s.filePreview(c, s.fileSelected, file)
+			s.filePreview(c, s.fileSelected, file, &s.treeView, filePosition{}, s.closeFilePreview, nil)
 		})
 		return
 	}
 	path := s.filesPath
 	ui.Column(c).Fill().Padding(12).Gap(10).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-			up := iconBtn(c, lucide.ChevronUp(), i18n.T("Parent folder"), func() {
-				if path == "" {
-					return
-				}
-				if i := strings.LastIndex(path, "/"); i >= 0 {
-					s.loadFiles(path[:i])
-				} else {
-					s.loadFiles("")
-				}
-			})
+			up := iconBtn(c, lucide.ChevronUp(), i18n.T("Parent folder"), s.parentFolder)
 			if path == "" {
 				up.Disabled(true)
 			}
 			ui.Text(c, "/"+path).FontSize(11.5).Font("monospace").TextColor(t.TextMuted).
 				SingleLine().Grow(1).MinWidth(0)
+			if !compact(c) {
+				iconBtn(c, lucide.Search(), i18n.T("Quick open file"), s.openFilePicker).KeyShortcuts(ui.Cmd, ui.KeyP)
+			}
 			iconBtn(c, lucide.Plus(), i18n.T("New file or folder"), nil).PopoverMenuButton(func(m *ui.Menu) {
 				if m.Item(i18n.T("New file")).Chosen() {
 					s.openFileEntry("file", path, "")
@@ -280,12 +343,6 @@ func (s *Session) filesSurface(c *ui.Context) {
 						s.loadFiles(entry.Path)
 						return
 					}
-					if compact(c) && touch(c) {
-						// A phone file opens inside Files with its back
-						// button, rather than replacing the Files tab.
-						s.openFile(entry.Path)
-						return
-					}
 					s.openFileTab(entry.Path)
 				}
 				phone := compact(c) && touch(c)
@@ -327,13 +384,36 @@ func (s *Session) diffLayoutChoice(c *ui.Context) {
 
 // filePreview shows one file: an image, rendered markdown, or code. The
 // Files surface and the file tab share it.
-func (s *Session) filePreview(c *ui.Context, path string, file proto.WorkspaceFile) {
+func (s *Session) filePreview(c *ui.Context, path string, file proto.WorkspaceFile, view *fileView, jump filePosition, back, reload func()) {
 	t := c.Theme()
-	switch kind := fileKind(path, file.Mime); {
+	kind := fileKind(path, file.Mime)
+	canToggle := !compact(c) && !file.Binary && file.Content != "" && (kind != "text" || strings.EqualFold(filepath.Ext(path), ".json"))
+	if canToggle && jump.line > 0 && !view.source {
+		view.toggleSource()
+	}
+	if view.source {
+		kind = "text"
+	}
+	if kind == "text" && !file.Binary && file.Content != "" {
+		view.prepare(path, file.Content, s.fileWrap, !compact(c))
+	}
+	fileFocused := s.panelHandle.FocusWithin(c) || (s.rightExpanded && !s.sidebarSearch.Focused(c))
+	if view.editor != nil && !compact(c) {
+		switch {
+		case jump.line > 0:
+			jump.reveal(view.editor)
+		case fileFocused && c.Shortcut(ui.Cmd, ui.KeyF):
+			view.editor.Run(editor.Find)
+		case fileFocused && c.Shortcut(ui.Ctrl, ui.KeyG):
+			view.editor.Run(editor.GoToLine)
+		}
+	}
+	s.fileViewerHeader(c, path, file, view, canToggle, back, reload)
+	switch {
 	case kind == "image":
 		netimage.Image(c, s.rawFileURL(path)).FillWidth().AspectRatio(4.0 / 3.0).Radius(6)
 	case kind == "markdown":
-		ui.Scroll(c).Grow(1).Children(func() {
+		ui.Scroll(c).TrackScroll(&view.scroll).Grow(1).Children(func() {
 			markdown.View(c, s.markdownPreview(file.Content, path), &s.md).FillWidth()
 		})
 	case file.Binary:
@@ -347,8 +427,16 @@ func (s *Session) filePreview(c *ui.Context, path string, file proto.WorkspaceFi
 		})
 	case file.Content == "":
 		faint(c, i18n.T("This file is empty."), 12)
+	case view.editor != nil:
+		e := editor.View(c, view.editor).Grow(1).FillWidth().MinHeight(0)
+		if jump.line > 0 && !s.showPalette && !s.composerHandle.Focused(c) && !s.sidebarSearch.Focused(c) {
+			e.Focus()
+		}
 	default:
-		s.fileContent(c, path, file.Content)
+		ui.Scroll(c).TrackScroll(&view.scroll).Grow(1).Children(func() {
+			ui.Text(c, view.text).FontSize(11.5).FixedLineHeight(16).Font("monospace").
+				TextColor(t.Text).Selectable().FillWidth()
+		})
 	}
 }
 
@@ -361,46 +449,41 @@ func (s *Session) setFileWrap(wrap bool) {
 	if s.store != nil {
 		_ = s.store.SetItem("fileWrap", strconv.FormatBool(wrap))
 	}
-	s.fileView = nil
-}
-
-// fileFindButton opens the editor's find bar for the open code file.
-func (s *Session) fileFindButton(c *ui.Context, path string) {
-	if editor.LanguageFor(path) == nil {
-		return
-	}
-	iconBtn(c, lucide.Search(), i18n.T("Find in file"), s.openFileFind)
-}
-
-// openFileFind shows the code viewer's find bar.
-func (s *Session) openFileFind() {
-	if s.fileView != nil {
-		s.fileView.Find("")
-	}
 }
 
 // fileViewerHeader is a file preview's toolbar: back (when the file was
 // opened inside Files), its path and size, and its actions. On a phone
 // the actions gather into one menu so the path keeps its room.
-func (s *Session) fileViewerHeader(c *ui.Context, path string, file proto.WorkspaceFile, back func(), reload func()) {
+func (s *Session) fileViewerHeader(c *ui.Context, path string, file proto.WorkspaceFile, view *fileView, canToggle bool, back, reload func()) {
 	t := c.Theme()
+	code := view.editor
 	ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 		if back != nil {
 			iconBtn(c, lucide.ChevronLeft(), i18n.T("Back to files"), back).Shrink(0)
 		} else {
 			ui.Icon(c, lucide.FileText()).FontSize(12).TextColor(t.TextMuted).Shrink(0)
 		}
-		ui.Text(c, path).FontSize(13).FontWeight(500).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
-		faint(c, humanSize(file.Size), 10.5)
-		if compact(c) {
+		ui.Text(c, path).FontSize(13).FontWeight(500).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0).Tooltip(path)
+		width, _ := c.Size()
+		_, _, panel := s.desktopPaneWidths(width)
+		if compact(c) || s.rightExpanded || panel >= 460 || code == nil {
+			faint(c, humanSize(file.Size), 10.5)
+		}
+		if !compact(c) && code != nil {
+			toolbarButton(c, cursorPosition(code).String()).Label(i18n.T("Go to line")).Tooltip(i18n.T("Go to line")+" · Ctrl G").
+				KeyShortcuts(ui.Ctrl, ui.KeyG).Shrink(0).OnClick(func() { code.Run(editor.GoToLine) })
+			iconBtn(c, lucide.Search(), i18n.T("Find in file"), func() { code.Run(editor.Find) }).KeyShortcuts(ui.Cmd, ui.KeyF)
+			s.fileWrapButton(c)
+		}
+		if compact(c) || canToggle || (!s.rightExpanded && panel < 350) {
 			iconBtn(c, lucide.Ellipsis(), i18n.T("File actions"), nil).Shrink(0).PopoverMenuButton(func(m *ui.Menu) {
-				code := editor.LanguageFor(path) != nil
-				if code {
-					if m.Item(i18n.T("Find in file")).Chosen() {
-						s.openFileFind()
-					}
+				if canToggle && m.Item(i18n.T("Show source")).Checked(view.source).Chosen() {
+					view.toggleSource()
 				}
-				if code {
+				if compact(c) && code != nil {
+					if m.Item(i18n.T("Find in file")).Chosen() {
+						code.Run(editor.Find)
+					}
 					if m.Item(i18n.T("Wrap")).Checked(s.fileWrap).Chosen() {
 						s.setFileWrap(!s.fileWrap)
 					}
@@ -408,16 +491,12 @@ func (s *Session) fileViewerHeader(c *ui.Context, path string, file proto.Worksp
 				if m.Item(i18n.T("Open file")).Chosen() {
 					c.OpenURL(s.rawFileURL(path))
 				}
-				if reload != nil {
-					if m.Item(i18n.T("Reload file")).Chosen() {
-						reload()
-					}
+				if reload != nil && m.Item(i18n.T("Reload file")).Chosen() {
+					reload()
 				}
 			})
 			return
 		}
-		s.fileFindButton(c, path)
-		s.fileWrapButton(c)
 		iconBtn(c, lucide.ExternalLink(), i18n.T("Open file"), func() {
 			c.OpenURL(s.rawFileURL(path))
 		})
@@ -440,52 +519,58 @@ func (s *Session) fileWrapButton(c *ui.Context) {
 }
 
 // fileTabSurface is the tab a file opened from the Files tree shows.
-func (s *Session) fileTabSurface(c *ui.Context) {
-	if s.fileTabPath == "" {
-		surfaceNotice(c, i18n.T("Open a file from the Files tree."))
-		return
-	}
-	if s.fileTabBusy {
+func (s *Session) fileTabSurface(c *ui.Context, key string, tab *fileTab) {
+	reload := func() { s.loadFileTab(key) }
+	if tab.busy {
 		ui.Row(c).Padding(12).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Spinner(c).Size(14, 14).Label(i18n.T("Loading file"))
 			faint(c, i18n.T("Loading file…"), 11.5)
 		})
 		return
 	}
-	if s.fileTabErr != "" {
+	if tab.err != "" {
 		ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
-			errorNote(c, s.fileTabErr)
-			ui.Button(c, "").Label(i18n.T("Retry")).MinHeight(controlMinHeight(c)).OnClick(s.loadFileTab)
+			errorNote(c, tab.err)
+			ui.Button(c, i18n.T("Retry")).MinHeight(controlMinHeight(c)).OnClick(reload)
 		})
 		return
 	}
-	ui.Column(c).Fill().Padding(10).Gap(6).Children(func() {
-		s.fileViewerHeader(c, s.fileTabPath, s.fileTab, nil, s.loadFileTab)
-		s.filePreview(c, s.fileTabPath, s.fileTab)
+	ui.Column(c.Key(key)).Fill().Padding(10).Gap(6).Children(func() {
+		// Consume a jump only after this tab has loaded and is visible.
+		jump := tab.jump
+		tab.jump = filePosition{}
+		s.filePreview(c, tab.file.Path, tab.file, &tab.view, jump, nil, reload)
 	})
 }
 
-// fileContent shows one file: code highlighted in the editor, which
-// fills the room and scrolls itself, or plain text in a scroll. The
-// editor state is kept so selections and the find bar survive frames.
-func (s *Session) fileContent(c *ui.Context, path, content string) {
-	if strings.EqualFold(filepath.Ext(path), ".json") {
-		content = prettyFileJSON(content)
-	}
-	if language := editor.LanguageFor(path); language != nil && len(content) < 400_000 {
-		if s.fileView == nil || s.fileViewPath != path || s.fileViewText != content || s.fileViewWrap != s.fileWrap {
-			buf := editor.NewBuffer(strings.TrimSuffix(content, "\n"))
-			buf.SetLanguage(language)
-			s.fileView = &editor.State{Buffer: buf, ReadOnly: true, SoftWrap: s.fileWrap}
-			s.fileViewPath, s.fileViewText, s.fileViewWrap = path, content, s.fileWrap
-		}
-		editor.View(c, s.fileView).Grow(1).FillWidth().MinHeight(0)
+// Build a read-only buffer once per document, including JSON formatting.
+func (view *fileView) prepare(path, content string, wrap, desktop bool) {
+	if view.text != "" || (view.editor != nil && view.editor.SoftWrap == wrap) {
 		return
 	}
+	if !view.source && strings.EqualFold(filepath.Ext(path), ".json") {
+		content = prettyFileJSON(content)
+	}
+	if language := editor.LanguageFor(path); desktop || (language != nil && len(content) < 400_000) {
+		buf := editor.NewBuffer(strings.TrimSuffix(content, "\n"))
+		if len(content) < 400_000 {
+			buf.SetLanguage(language)
+		}
+		view.editor = &editor.State{Buffer: buf, ReadOnly: true, SoftWrap: wrap, RenderGoToLine: fileGoToLine}
+		return
+	}
+	view.text = content
+}
+
+// Keep the field and range together even in the smallest split pane.
+func fileGoToLine(c *ui.Context, bar ui.Element, g *editor.GoToLineBar) {
 	t := c.Theme()
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Text(c, content).FontSize(11.5).FixedLineHeight(16).Font("monospace").
-			TextColor(t.Text).Selectable().FillWidth()
+	bar.Row().FillWidth().MaxWidth(340).AlignItems(ui.Center).Gap(6).Padding(5, 6).
+		Background(t.Surface).Border(1, t.Border).Radius(7).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.14)).Children(func() {
+		g.Input(ui.TextInputBase(c, g.Text()).Label(i18n.T("Go to line")).Placeholder(i18n.T("Line:column")).
+			Grow(1).MinWidth(0).Padding(5, 7).FontSize(12).Background(t.Background).Border(1, t.Border).Radius(5))
+		faint(c, fmt.Sprintf("1–%d", g.LineCount()), 11).SingleLine().Shrink(0)
+		iconBtn(c, lucide.X(), i18n.T("Close"), g.Close).Size(22, 22).Shrink(0)
 	})
 }
 
@@ -501,16 +586,23 @@ func (s *Session) workingDiffSurface(c *ui.Context) {
 	}
 	ui.Column(c).Fill().Padding(12).Gap(10).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(3).Children(func() {
-			text(c, i18n.T("Working tree"), 12, t.Text, 600).Grow(1)
+			text(c, i18n.T("Working tree"), 12, t.Text, 600).Grow(1).SingleLine().MinWidth(0)
 			s.diffLayoutChoice(c)
 			iconBtn(c, lucide.RefreshCw(), i18n.T("Refresh diff"), func() {
 				s.loadWorkingDiff(s.selected)
 			})
-			toolbarButton(c, i18n.T("Git controls…")).OnClick(func() {
+			controls := func() {
 				s.showDiff = true
 				s.loadDiff(s.selected, "")
 				s.diffTitle = i18n.T("Git controls")
-			})
+			}
+			width, _ := c.Size()
+			_, _, panel := s.desktopPaneWidths(width)
+			if !compact(c) && !s.rightExpanded && panel < 340 {
+				iconBtn(c, lucide.SlidersHorizontal(), i18n.T("Git controls…"), controls)
+			} else {
+				toolbarButton(c, i18n.T("Git controls…")).OnClick(controls)
+			}
 		})
 		if s.rightErr != "" {
 			errorNote(c, s.rightErr)
@@ -539,6 +631,9 @@ func (s *Session) workingDiffSurface(c *ui.Context) {
 								s.diffFileIndex, s.diffStateKey = index, ""
 							}
 							faint(c, detail, 9.5)
+							if !compact(c) && index < len(s.workingPatches) {
+								s.patchFileButton(c, s.workingPatches[index])
+							}
 							stage := iconBtn(c, lucide.Check(), i18n.T("Stage "+file.Path), func() {
 								s.stagePath(file.Path, true)
 							})
@@ -575,6 +670,44 @@ func (s *Session) showFilePatch(path string) {
 	s.loadDiff(s.selected, "")
 }
 
+func (s *Session) terminalToolbar(c *ui.Context) {
+	label := func(i int, term proto.TerminalSession) string {
+		title := i18n.T("Terminal %d", i+1)
+		if term.Exited || s.terminalHub.exited(term.ID) {
+			title += " · " + i18n.T("Shell exited")
+		}
+		return title
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(0, 8).Gap(4).Children(func() {
+		toolbarButton(c, "").Label(i18n.T("Switch terminal")).Disabled(s.terminalBusy).
+			Grow(1).MinWidth(0).Children(func() {
+			for i, term := range s.terminals {
+				if term.ID == s.terminalSession.ID {
+					text(c, label(i, term), 12, c.Theme().Text).SingleLine().MinWidth(0).Tooltip(term.Cwd)
+					break
+				}
+			}
+			ui.Icon(c, lucide.ChevronDown()).FontSize(13)
+		}).PopoverMenuButton(func(m *ui.Menu) {
+			for i, term := range s.terminals {
+				if m.Item(label(i, term)).Checked(term.ID == s.terminalSession.ID).Chosen() {
+					s.terminalSession = term
+					s.terminalErr = ""
+				}
+			}
+			m.Separator()
+			end := i18n.T("End shell")
+			if s.terminalSession.Exited || s.terminalHub.exited(s.terminalSession.ID) {
+				end = i18n.T("Remove exited terminal")
+			}
+			if m.Item(end).Chosen() {
+				s.endTerminal(false)
+			}
+		})
+		iconBtn(c, lucide.Plus(), i18n.T("New terminal"), s.newTerminal).Disabled(s.terminalBusy)
+	})
+}
+
 // terminalSurface shows the thread's shell, drawn by the terminal
 // plugin.
 func (s *Session) terminalSurface(c *ui.Context) {
@@ -584,23 +717,26 @@ func (s *Session) terminalSurface(c *ui.Context) {
 		})
 		return
 	}
-	session := s.terminalSession
 	ui.Column(c).Fill().Children(func() {
+		if !compact(c) && s.terminalSession.ID != "" {
+			s.terminalToolbar(c)
+		}
+		session := s.terminalSession
 		if s.terminalErr != "" {
 			ui.Text(c, s.terminalErr).FontSize(11.5).TextColor(c.Theme().Danger).MaxLines(3).Padding(6, 10)
 		}
 		if session.ID != "" {
 			term := s.terminalHub.get(session.ID)
-			if term == nil {
-				term = s.terminalHub.open(session.ID, s.client().TerminalURL(session.ID), s.terminalInvalidate)
+			if cli := s.client(); term == nil && cli != nil {
+				term = s.terminalHub.open(session.ID, cli.TerminalURL(session.ID), s.terminalInvalidate)
 			}
 			if term != nil {
 				drawTerminal(c, term).Grow(1).FillWidth().Padding(6, 8, 8, 8).AutoFocus()
-				if s.terminalHub.exited(session.ID) {
+				if session.Exited || s.terminalHub.exited(session.ID) {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(4, 10).
 						Background(c.Theme().Surface).Children(func() {
 						faint(c, i18n.T("Shell exited"), 11.5)
-						ui.Button(c, i18n.T("Restart")).OnClick(s.restartTerminal)
+						ui.Button(c, i18n.T("Restart")).Disabled(s.terminalBusy).OnClick(s.restartTerminal)
 					})
 				}
 				return
@@ -645,6 +781,40 @@ func prettyFileJSON(content string) string {
 		return content
 	}
 	return buf.String()
+}
+
+// The first lines in a hunk are often unchanged context. A deletion
+// points at the surviving line that takes its place in the checkout.
+func firstChange(file editor.FilePatch) filePosition {
+	for _, hunk := range file.Hunks {
+		line := hunk.NewStart
+		for _, row := range hunk.Lines {
+			switch {
+			case strings.HasPrefix(row, " "):
+				line++
+			case strings.HasPrefix(row, "+"), strings.HasPrefix(row, "-"):
+				if hunk.NewLines == 0 {
+					line++
+				}
+				return filePosition{max(1, line), 1}
+			}
+		}
+	}
+	return filePosition{}
+}
+
+func (s *Session) patchFileButton(c *ui.Context, file editor.FilePatch) {
+	if file.NewName == "" {
+		return
+	}
+	iconBtn(c, lucide.ExternalLink(), i18n.T("Open %s in workspace", file.NewName), func() {
+		// A refreshed diff can be newer than a tab left open while an
+		// external editor changed the working tree.
+		if tab := s.fileTabs["file:"+file.NewName]; tab != nil && !tab.busy {
+			tab.stale = true
+		}
+		s.openFileAt(file.NewName, firstChange(file))
+	})
 }
 
 // patchDiffViewer shows every file a change made: the path and its diff,
@@ -693,6 +863,9 @@ func (s *Session) patchDiffViewer(c *ui.Context, patch string) {
 					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 						ui.Icon(c, lucide.FileText()).FontSize(12).TextColor(t.TextMuted)
 						ui.Text(c, name).FontSize(12).Font("monospace").TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+						if !compact(c) {
+							s.patchFileButton(c, file)
+						}
 					})
 					editor.DiffView(c, diff).FillWidth()
 				})
@@ -755,8 +928,11 @@ func (s *Session) diffPatchViewer(c *ui.Context, patch string) {
 	wrap := compact(c)
 	key := patch + "|" + strconv.Itoa(s.diffFileIndex) + "|" + strconv.FormatBool(split) + "|" + strconv.FormatBool(wrap)
 	if s.diffState == nil || s.diffStateKey != key {
-		files, err := editor.ParsePatch(patch)
-		if err != nil || len(files) == 0 {
+		files := s.workingPatches
+		if patch != s.workingDiff {
+			files, _ = editor.ParsePatch(patch)
+		}
+		if len(files) == 0 {
 			ui.Scroll(c).Fill().Children(func() {
 				ui.Column(c).Padding(10).Children(func() {
 					ui.Text(c, patch).FontSize(11.5).FixedLineHeight(16).Font("monospace").

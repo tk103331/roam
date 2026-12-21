@@ -556,25 +556,24 @@ func (s *Session) sidebarID(id string) string {
 }
 
 func (s *Session) selectSidebarThread(key string) {
-	if s.manager == nil {
-		if projectID, ok := strings.CutPrefix(key, "project:"); ok {
-			s.openNewThreadIn(projectID)
+	session := s
+	if env, target, ok := strings.Cut(key, "/"); ok && s.manager != nil && env != s.profile.ID {
+		session = s.manager.sessions[env]
+		if session == nil {
 			return
 		}
-		s.showNewThread = false
-		s.selectThread(key)
+		s.manager.activate(env)
+		key = target
+	} else if ok && s.manager != nil {
+		key = target
+	}
+	if projectID, ok := strings.CutPrefix(key, "project:"); ok {
+		session.openNewThreadIn(projectID)
 		return
 	}
-	env, target, ok := strings.Cut(key, "/")
-	if session := s.manager.sessions[env]; ok && session != nil {
-		s.manager.activate(env)
-		if projectID, isProject := strings.CutPrefix(target, "project:"); isProject {
-			session.openNewThreadIn(projectID)
-			return
-		}
-		s.showNewThread = false
-		session.selectThread(target)
-	}
+	s.showNewThread = false
+	session.showNewThread = false
+	session.selectThread(key)
 }
 
 func (s *Session) inEnvironment(action func()) func() {
@@ -746,13 +745,22 @@ func (s *Session) openMobileSurface(name string) {
 }
 
 func (s *Session) closeMobileThreadSearch() {
-	s.sidebarQuery = ""
-	s.mobileThreadSearch = false
+	s.mobileQuery = ""
+	s.mobileThreadSearch, s.mobileSearchFocus = false, false
+	s.setMobileMessageSearch(false)
 }
 
-// showSurface opens the right panel on a surface.
+// Commands and links in the transcript use the phone's full-screen view
+// when the right panel isn't part of the layout.
 func (s *Session) showSurface(name string) {
-	s.setRightOpen(true)
+	if s.narrow {
+		s.openMobileSurface(name)
+		return
+	}
+	if !s.rightOpen {
+		s.rightOpen = true
+		_ = s.store.SetItem("rightOpen", "true")
+	}
 	s.openSurface(name)
 }
 
@@ -769,9 +777,12 @@ func (s *Session) archiveCurrentThread() {
 
 // removeMention takes one @ path out of the draft.
 func (s *Session) removeMention(path string) {
-	draft := s.draft
-	draft = strings.Replace(draft, "@"+path, "", 1)
-	s.setDraft(strings.Join(strings.Fields(draft), " "))
+	for _, mention := range draftMentions(s.draft) {
+		if mention.path == path {
+			s.setDraft(s.draft[:mention.start] + strings.TrimPrefix(s.draft[mention.end:], " "))
+			return
+		}
+	}
 }
 
 // insertMention replaces the mention being typed with one file.
@@ -781,7 +792,7 @@ func (s *Session) insertMention(path string) {
 	if !ok {
 		return
 	}
-	s.setDraft(draft[:at] + "@" + path + " ")
+	s.setDraft(draft[:at] + fileMention(path) + " ")
 }
 
 // setThreadSettled files a thread away from, or back into, the working

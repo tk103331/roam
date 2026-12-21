@@ -3,6 +3,8 @@ package app
 import (
 	_ "embed"
 	"runtime"
+	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -111,11 +113,10 @@ func iconBtnSel(c *ui.Context, svg *ui.SVG, label string, selected bool, clicked
 	return b
 }
 
-// settingsSectionTitle heads a settings section. On a phone the page's
-// navigation bar already names the section, so only its note remains,
-// except for Relay account whose title differs from the Account page.
+// The page header already names the section on both layouts. The Relay
+// account heading distinguishes it from the rest of the Account page.
 func settingsSectionTitle(c *ui.Context, title, note string) {
-	if compact(c) && title != i18n.T("Relay account") {
+	if title != i18n.T("Relay account") {
 		if note != "" {
 			ui.Text(c, note).FontSize(12.5).FixedLineHeight(18).TextColor(c.Theme().TextMuted)
 		}
@@ -144,6 +145,42 @@ func brandWordmark(c *ui.Context, size float32) ui.Element {
 	return ui.Row(c).AlignItems(ui.Center).Gap(size * 0.3).Children(func() {
 		ui.Image(c, roamMark).Size(max(size, 14), max(size, 14)).Shrink(0)
 		ui.Text(c, "Roam").FontSize(size).Bold().TextColor(c.Theme().Text)
+	})
+}
+
+// projectPalette colors the small tiles that name a project in the
+// sidebar and the thread header.
+var projectPalette = []ui.Color{
+	ui.Hex("#2563eb"), ui.Hex("#7c3aed"), ui.Hex("#0891b2"),
+	ui.Hex("#16a34a"), ui.Hex("#d97706"), ui.Hex("#db2777"),
+	ui.Hex("#4f46e5"), ui.Hex("#0d9488"),
+}
+
+// projectColor picks a stable tile color from a project's name.
+func projectColor(name string) ui.Color {
+	hash := uint32(0)
+	for _, r := range name {
+		hash = hash*31 + uint32(r)
+	}
+	return projectPalette[hash%uint32(len(projectPalette))]
+}
+
+// projectTile is a project's initial on a colored rounded square, the
+// mark the sidebar and the thread header share.
+func projectTile(c *ui.Context, name string, size float32) ui.Element {
+	label := strings.TrimSpace(name)
+	initial := ""
+	for _, r := range label {
+		initial = string(unicode.ToUpper(r))
+		break
+	}
+	if initial == "" {
+		initial = "?"
+	}
+	return ui.Box(c).Size(size, size).Radius(size * 0.28).
+		Background(projectColor(label)).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, initial).FontSize(size * 0.46).FontWeight(700).
+			TextColor(ui.Hex("#ffffff")).SingleLine()
 	})
 }
 

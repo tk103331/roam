@@ -6,10 +6,14 @@ import (
 	"mime"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/tk103331/roam/internal/client"
 	"github.com/tk103331/roam/internal/i18n"
@@ -39,25 +43,32 @@ type promptArgsState struct {
 }
 
 func (s *Session) selectThread(id string) {
-	switching := id != s.selected
-	if switching {
-		if s.draftSave != nil {
-			s.draftSave()
-			s.draftSave = nil
-		}
-		s.persistDrafts()
-		s.saveAttachmentDraft()
+	s.rightExpanded = false
+	if id == s.selected {
+		s.loadDetail(id)
+		return
+	}
+	if s.draftSave != nil {
+		s.draftSave()
+		s.draftSave = nil
+	}
+	s.persistDrafts()
+	s.saveAttachmentDraft()
+	s.leaveTranscript()
+	if s.filePicker != nil {
+		s.closePalette()
 	}
 	s.selected = id
-	if switching {
-		s.terminalHub.close()
-		s.mobileSurface = ""
-		s.attachments = append([]proto.Attachment(nil), s.attachmentDrafts[id]...)
-		s.fileIndex = nil
-		s.fileIndexThread = ""
-		s.agentCommands = nil
-		s.agentCommandsThread = ""
-	}
+	s.find = threadFind{}
+	s.focusDraftEnd = false
+	s.resetTerminals()
+	s.mobileSurface = ""
+	s.attachments = append([]proto.Attachment(nil), s.attachmentDrafts[id]...)
+	s.resetFileIndex()
+	s.closeFileEntry()
+	s.fileEntryBusy = false
+	s.agentCommands = nil
+	s.agentCommandsThread = ""
 	s.draft = s.drafts[id]
 	for _, t := range s.threads {
 		if t.ID == id {
@@ -73,8 +84,20 @@ func (s *Session) selectThread(id string) {
 	s.branches = nil
 	s.filesPath = ""
 	s.filesEntries = nil
+	s.filesSelected = ""
 	s.fileSelected = ""
 	s.file = proto.WorkspaceFile{}
+	// File and patch tabs refer to resources in the old checkout.
+	s.tabs = slices.DeleteFunc(s.tabs, func(tab string) bool { return s.fileTabs[tab] != nil || tab == "patch" })
+	if s.fileTabs[s.surface] != nil || s.surface == "patch" {
+		s.surface = ""
+		if len(s.tabs) > 0 {
+			s.surface = s.tabs[len(s.tabs)-1]
+		}
+	}
+	s.fileTabs, s.treeView = nil, fileView{}
+	s.patchDiffRev, s.patchDiffRunID, s.patchDiffPatch, s.patchDiffBusy = "", "", "", false
+	s.patchDiffs, s.patchDiffsKey = nil, ""
 	s.pullRequest = proto.PullRequest{}
 	s.prDetail = ""
 	s.pullRequests = nil
@@ -87,16 +110,46 @@ func (s *Session) selectThread(id string) {
 	s.graph = nil
 	s.workingDiff = ""
 	s.workingFiles = nil
-	s.terminalSession = proto.TerminalSession{}
-	s.terminals = nil
-
-	s.terminalErr = ""
+	s.workingPatches = nil
+	s.diffFileIndex = 0
+	s.rightLoadSeq++
+	s.rightBusy = false
 	s.rightErr = ""
-	if surface := s.surface; surface != "" {
+	if surface := s.surface; surface != "" && s.rightOpen && !s.narrow && id != "" {
 		s.openSurface(surface)
+	}
+	if id == "" {
+		return
 	}
 	s.loadDetail(id)
 	s.loadBranches(id)
+}
+
+// The Key closure holds the entire transcript. Keep only the list's measured
+// position when leaving, and let FollowEnd start fresh for readers at the end.
+func (s *Session) leaveTranscript() {
+	if list := s.transcriptByID[s.selected]; list != nil {
+		list.Key = nil
+		if list.AtEnd() {
+			delete(s.transcriptByID, s.selected)
+		}
+	}
+}
+
+// transcriptState keeps each thread's virtual list place independently.
+func (s *Session) transcriptState() *ui.ListState {
+	if s.selected == "" {
+		return &s.transcriptList
+	}
+	if s.transcriptByID == nil {
+		s.transcriptByID = map[string]*ui.ListState{}
+	}
+	if state := s.transcriptByID[s.selected]; state != nil {
+		return state
+	}
+	state := &ui.ListState{}
+	s.transcriptByID[s.selected] = state
+	return state
 }
 
 func (s *Session) loadDetail(id string) {
@@ -146,6 +199,7 @@ func (s *Session) loadDetail(id string) {
 			}
 			s.detail = d
 			s.messages = d.Messages
+			s.find.dirty = true
 			if !live {
 				s.running = d.Thread.Status == proto.ThreadRunning
 			}
@@ -686,11 +740,15 @@ func (s *Session) restoreRun() {
 		_, _, err := c.RestoreRun(ctx, id, runID)
 		return err
 	}, func(err error) {
+		if id != s.selected {
+			return
+		}
 		if err != nil {
 			s.connErr = friendlyError(err)
 			return
 		}
 		s.pendingRestore = ""
+		s.checkoutChanged()
 		s.loadDetail(id)
 		s.loadWorkingDiff(id)
 	})
@@ -985,7 +1043,18 @@ func (s *Session) ensureAgentCommands() {
 	}()
 }
 
-// ensureFileIndex loads the checkout's files for @ mentions once.
+func (s *Session) resetFileIndex() {
+	s.fileIndexSeq++
+	s.fileIndex, s.fileIndexThread = nil, ""
+	s.fileIndexBusy, s.fileIndexErr = false, ""
+	if s.filePicker != nil {
+		s.filePicker = &filePicker{}
+		s.paletteRow = -1
+		s.ensureFileIndex()
+	}
+}
+
+// The composer and Quick Open share one index for the current checkout.
 func (s *Session) ensureFileIndex() {
 	id := s.selected
 	if id == "" || s.fileIndexThread == id || s.fileIndexBusy {
@@ -993,16 +1062,22 @@ func (s *Session) ensureFileIndex() {
 	}
 	c := s.client()
 	if c == nil {
+		s.fileIndexErr = i18n.T("Not connected")
 		return
 	}
-	s.fileIndexBusy = true
+	s.fileIndexBusy, s.fileIndexErr = true, ""
+	seq := s.fileIndexSeq
 	go func() {
 		ctx, cancel := context.WithTimeout(s.lifetime, 30*time.Second)
 		defer cancel()
 		entries, err := c.FilesRecursive(ctx, id)
 		s.post(func() {
+			if seq != s.fileIndexSeq || s.selected != id {
+				return
+			}
 			s.fileIndexBusy = false
-			if err != nil || s.selected != id {
+			if err != nil {
+				s.fileIndexErr = friendlyError(err)
 				return
 			}
 			s.fileIndex = entries
@@ -1102,15 +1177,13 @@ func (s *Session) setStatusSectionCollapsed(id string, collapsed bool) {
 
 // setRightOpen shows or hides the right panel and remembers it.
 func (s *Session) setRightOpen(open bool) {
-	s.rightOpen = open
-	value := "false"
 	if open {
-		value = "true"
+		s.showSurface(s.surface)
+		return
 	}
-	_ = s.store.SetItem("rightOpen", value)
-	if open {
-		s.openSurface(s.surface)
-	}
+	s.rightOpen = false
+	s.rightExpanded = false
+	_ = s.store.SetItem("rightOpen", "false")
 }
 
 // terminalInvalidate asks the UI for a frame after terminal output
@@ -1121,49 +1194,61 @@ func (s *Session) terminalInvalidate() {
 	}
 }
 
-// openTerminal starts or reattaches the thread's shell.
-func (s *Session) openTerminal() {
-	id := s.selected
-	if id == "" {
+// Detach the client without killing the shells in the environment.
+func (s *Session) resetTerminals() {
+	s.terminalSeq++
+	s.terminalHub.close()
+	s.terminalBusy, s.terminalErr = false, ""
+	s.terminalSession, s.terminals = proto.TerminalSession{}, nil
+}
+
+// Serialize shell changes and discard replies from a previous attachment,
+// even if the user has already navigated back to the same thread.
+func (s *Session) terminalAction(run func(context.Context, *client.Client) error, apply func()) {
+	if s.selected == "" || s.terminalBusy || s.client() == nil {
 		return
 	}
-	previous := s.terminalSession.ID
-	s.terminalBusy = true
-	s.terminalErr = ""
-	s.call(func(ctx context.Context, c *client.Client) error {
-		sessions, err := c.Terminals(ctx, id)
-		if err != nil {
-			return err
+	seq, id := s.terminalSeq, s.selected
+	s.terminalBusy, s.terminalErr = true, ""
+	s.call(run, func(err error) {
+		if s.terminalSeq != seq || s.selected != id {
+			return
 		}
-		live := false
-		for _, session := range sessions {
-			live = live || !session.Exited
-		}
-		if !live {
-			session, err := c.EnsureTerminal(ctx, id)
-			if err != nil {
-				return err
-			}
-			sessions = append(sessions, session)
-		}
-		active := sessions[len(sessions)-1]
-		for _, session := range sessions {
-			if session.ID == previous && !session.Exited {
-				active = session
-				break
-			}
-		}
-		s.post(func() {
-			s.terminals = sessions
-			s.terminalSession = active
-			s.terminalBusy = false
-		})
-		return nil
-	}, func(err error) {
 		s.terminalBusy = false
 		if err != nil {
 			s.terminalErr = friendlyError(err)
+			return
 		}
+		apply()
+	})
+}
+
+// openTerminal starts or reattaches the thread's most recent live shell.
+func (s *Session) openTerminal() {
+	id := s.selected
+	var sessions []proto.TerminalSession
+	var active proto.TerminalSession
+	s.terminalAction(func(ctx context.Context, c *client.Client) error {
+		var err error
+		sessions, err = c.Terminals(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, session := range sessions {
+			if !session.Exited {
+				active = session
+			}
+		}
+		if active.ID == "" {
+			active, err = c.EnsureTerminal(ctx, id)
+			if err != nil {
+				return err
+			}
+			sessions = append(sessions, active)
+		}
+		return nil
+	}, func() {
+		s.terminals, s.terminalSession = sessions, active
 	})
 }
 
@@ -1180,9 +1265,12 @@ func (s *Session) runProviderCommand(command string) {
 		s.connErr = i18n.T("Copied “") + command + i18n.T("”. Open a thread to run it in its terminal.")
 		return
 	}
-	s.setRightOpen(true)
-	s.openSurface("terminal")
+	s.showSurface("terminal")
+	active := s.terminalSession
 	s.call(func(ctx context.Context, c *client.Client) error {
+		if active.ID != "" && !active.Exited {
+			return c.TerminalInput(ctx, active.ID, command+"\n")
+		}
 		session, err := c.EnsureTerminal(ctx, id)
 		if err != nil {
 			return err
@@ -1196,116 +1284,43 @@ func (s *Session) runProviderCommand(command string) {
 	})
 }
 
-// loadTerminalSessions refreshes the stored sessions without starting
-// another shell, so an exited one can offer a restart.
-func (s *Session) loadTerminalSessions() {
-	id := s.selected
-	if id == "" {
-		return
-	}
-	active := s.terminalSession.ID
-	s.call(func(ctx context.Context, c *client.Client) error {
-		sessions, err := c.Terminals(ctx, id)
-		if err != nil {
-			return err
-		}
-		if len(sessions) == 0 {
-			return nil
-		}
-		next := sessions[len(sessions)-1]
-		for _, session := range sessions {
-			if session.ID == active {
-				next = session
-				break
-			}
-		}
-		s.post(func() {
-			if s.selected != id {
-				return
-			}
-			s.terminals = sessions
-			s.terminalSession = next
-		})
-		return nil
-	}, func(err error) {
-		if err != nil {
-			s.terminalErr = friendlyError(err)
-		}
-	})
-}
-
 // newTerminal opens another shell tab for the thread.
 func (s *Session) newTerminal() {
 	id := s.selected
-	if id == "" {
+	var session proto.TerminalSession
+	s.terminalAction(func(ctx context.Context, c *client.Client) error {
+		var err error
+		session, err = c.NewTerminal(ctx, id)
+		return err
+	}, func() {
+		s.terminals = append(s.terminals, session)
+		s.terminalSession = session
+	})
+}
+
+// endTerminal is an explicit request to remove a shell on the server.
+func (s *Session) endTerminal(restart bool) {
+	old := s.terminalSession.ID
+	i := slices.IndexFunc(s.terminals, func(t proto.TerminalSession) bool { return t.ID == old })
+	if i < 0 {
 		return
 	}
-	s.terminalBusy = true
-	s.terminalErr = ""
-	s.call(func(ctx context.Context, c *client.Client) error {
-		session, err := c.NewTerminal(ctx, id)
-		if err != nil {
-			return err
+	s.terminalAction(func(ctx context.Context, c *client.Client) error {
+		return c.CloseTerminal(ctx, old)
+	}, func() {
+		s.terminalHub.closeSession(old)
+		s.terminals = slices.Delete(s.terminals, i, i+1)
+		s.terminalSession = proto.TerminalSession{}
+		if len(s.terminals) > 0 {
+			s.terminalSession = s.terminals[min(i, len(s.terminals)-1)]
 		}
-		s.post(func() {
-			s.terminals = append(s.terminals, session)
-			s.terminalSession = session
-			s.terminalBusy = false
-		})
-		return nil
-	}, func(err error) {
-		s.terminalBusy = false
-		if err != nil {
-			s.terminalErr = friendlyError(err)
+		if restart {
+			s.newTerminal()
 		}
 	})
 }
 
-// restartTerminal closes the active shell and starts a fresh one in its
-// place.
-func (s *Session) restartTerminal() {
-	id := s.selected
-	if id == "" {
-		return
-	}
-	old := s.terminalSession
-	if old.ID == "" {
-		s.newTerminal()
-		return
-	}
-	s.terminalBusy = true
-	s.terminalErr = ""
-	s.call(func(ctx context.Context, c *client.Client) error {
-		_ = c.CloseTerminal(ctx, old.ID)
-		session, err := c.NewTerminal(ctx, id)
-		if err != nil {
-			return err
-		}
-		s.post(func() {
-			list := s.terminals
-			next := make([]proto.TerminalSession, 0, len(list))
-			for _, item := range list {
-				if item.ID == old.ID {
-					next = append(next, session)
-				} else {
-					next = append(next, item)
-				}
-			}
-			if len(next) == 0 {
-				next = append(next, session)
-			}
-			s.terminals = next
-			s.terminalSession = session
-			s.terminalBusy = false
-		})
-		return nil
-	}, func(err error) {
-		s.terminalBusy = false
-		if err != nil {
-			s.terminalErr = friendlyError(err)
-		}
-	})
-}
+func (s *Session) restartTerminal() { s.endTerminal(true) }
 
 // goBrowser opens a URL in the right panel's web view.
 func (s *Session) goBrowser(raw string) {
@@ -1330,28 +1345,29 @@ func (s *Session) goBrowser(raw string) {
 // when name is empty. The panel keeps a tab for every surface the reader
 // opened.
 func (s *Session) openSurface(name string) {
-	if s.surface == "terminal" && name != "terminal" {
-		s.terminalHub.close()
+	if name != s.surface {
+		s.rightLoadSeq++
+		s.rightBusy = false
 	}
+	s.surface = name
+	s.revealTab = true
 	if name == "" {
 		// The picker: the surfaces this thread offers. The reader picks
 		// one in the panel's own menu; the tab strip shows what is open.
 		return
 	}
-	s.surface = name
-	opened := false
-	for _, tab := range s.tabs {
-		if tab == name {
-			opened = true
-		}
-	}
-	if !opened {
+	if !slices.Contains(s.tabs, name) {
 		s.tabs = append(s.tabs, name)
 	}
 	s.rightErr = ""
+	if tab := s.fileTabs[name]; tab != nil && tab.stale {
+		s.loadFileTab(name)
+	}
 	switch name {
 	case "files":
-		s.loadFiles(s.filesPath)
+		if s.fileSelected == "" {
+			s.loadFiles(s.filesPath)
+		}
 	case "diff":
 		if id := s.selected; id != "" {
 			s.loadWorkingDiff(id)
@@ -1361,7 +1377,9 @@ func (s *Session) openSurface(name string) {
 	case "graph":
 		s.loadGraph(s.selected)
 	case "terminal":
-		s.openTerminal()
+		if s.terminalSession.ID == "" {
+			s.openTerminal()
+		}
 	case "linked":
 		s.loadPullRequests(s.selected)
 	case "preview":
@@ -1373,34 +1391,38 @@ func (s *Session) openSurface(name string) {
 	}
 }
 
+func (s *Session) cycleSurface(step int) {
+	if i := slices.Index(s.tabs, s.surface); i >= 0 {
+		s.openSurface(s.tabs[(i+step+len(s.tabs))%len(s.tabs)])
+	}
+}
+
 // closeSurface closes a tab and moves to the one beside it.
 func (s *Session) closeSurface(name string) {
-	active := s.surface == name
-	if active && name == "terminal" {
-		s.terminalHub.close()
-	}
-	next := make([]string, 0, len(s.tabs))
-	for _, tab := range s.tabs {
-		if tab != name {
-			next = append(next, tab)
-		}
-	}
-	s.tabs = next
-	if !active {
+	i := slices.Index(s.tabs, name)
+	if i < 0 {
 		return
 	}
-	s.surface = ""
-	for _, tab := range s.tabs {
-		s.surface = tab
+	if name == "terminal" {
+		s.resetTerminals()
 	}
-	if s.surface != "" {
-		s.openSurface(s.surface)
+	delete(s.fileTabs, name)
+	s.tabs = append(s.tabs[:i:i], s.tabs[i+1:]...)
+	if s.surface != name {
+		return
+	}
+	if len(s.tabs) == 0 {
+		s.openSurface("")
+	} else {
+		s.openSurface(s.tabs[min(i, len(s.tabs)-1)])
 	}
 }
 
 func (s *Session) closeMobileSurface() {
+	s.rightLoadSeq++
+	s.rightBusy = false
 	if s.surface == "terminal" {
-		s.terminalHub.close()
+		s.resetTerminals()
 	}
 	s.mobileSurface = ""
 }
@@ -1420,96 +1442,70 @@ func (s *Session) setRightWidth(width float32) {
 	_ = s.store.SetItem("rightWidth", strconv.FormatFloat(float64(width), 'f', 1, 64))
 }
 
-// loadFiles lists a directory of the selected thread's checkout.
-func (s *Session) loadFiles(path string) {
-	id := s.selected
-	if id == "" {
+// Only the latest request for the visible panel owns its loading and
+// error indicators. An older directory listing must not dismiss a file.
+func (s *Session) loadPanel(id string, run func(context.Context, *client.Client) error, apply func()) {
+	if id == "" || id != s.selected || s.client() == nil {
 		return
 	}
-	s.rightBusy = true
-	s.call(func(ctx context.Context, c *client.Client) error {
-		entries, err := c.Files(ctx, id, path)
-		if err != nil {
-			return err
+	s.rightLoadSeq++
+	seq := s.rightLoadSeq
+	s.rightBusy, s.rightErr = true, ""
+	s.call(run, func(err error) {
+		if seq != s.rightLoadSeq || id != s.selected {
+			return
 		}
-		s.post(func() {
-			s.rightBusy = false
-			s.filesPath = path
-			s.filesEntries = entries
-			s.fileSelected = ""
-			s.file = proto.WorkspaceFile{}
-			s.rightErr = ""
-		})
-		return nil
-	}, func(err error) {
 		s.rightBusy = false
 		if err != nil {
 			s.rightErr = friendlyError(err)
+			return
 		}
+		apply()
+	})
+}
+
+func (s *Session) parentFolder() {
+	if s.filesPath == "" {
+		return
+	}
+	s.loadFiles(s.filesPath[:max(0, strings.LastIndex(s.filesPath, "/"))])
+}
+
+func (s *Session) closeFilePreview() {
+	s.fileSelected, s.file = "", proto.WorkspaceFile{}
+	s.treeView = fileView{}
+	// A file opened directly from a tool result may have bypassed the tree.
+	if s.filesEntries == nil {
+		s.loadFiles(s.filesPath)
+	}
+}
+
+// loadFiles lists a directory of the selected thread's checkout.
+func (s *Session) loadFiles(path string) {
+	id := s.selected
+	var entries []proto.WorkspaceEntry
+	s.loadPanel(id, func(ctx context.Context, c *client.Client) error {
+		var err error
+		entries, err = c.Files(ctx, id, path)
+		return err
+	}, func() {
+		s.filesPath, s.filesEntries = path, entries
+		s.fileSelected, s.file = "", proto.WorkspaceFile{}
+		s.treeView = fileView{}
 	})
 }
 
 // openFile reads one file into the right panel's viewer.
 func (s *Session) openFile(path string) {
 	id := s.selected
-	if id == "" {
-		return
-	}
-	s.rightBusy = true
-	s.call(func(ctx context.Context, c *client.Client) error {
-		file, err := c.File(ctx, id, path)
-		if err != nil {
-			return err
-		}
-		s.post(func() {
-			s.rightBusy = false
-			s.fileSelected = path
-			s.file = file
-			s.rightErr = ""
-		})
-		return nil
-	}, func(err error) {
-		s.rightBusy = false
-		if err != nil {
-			s.rightErr = friendlyError(err)
-		}
-	})
-}
-
-// openFileTab opens one file from the Files tree in its own tab.
-func (s *Session) openFileTab(path string) {
-	id := s.selected
-	if id == "" || path == "" {
-		return
-	}
-	s.fileTabPath = path
-	s.fileTab, s.fileTabErr, s.fileTabBusy = proto.WorkspaceFile{}, "", false
-	s.showSurface("file")
-	s.loadFileTab()
-}
-
-// loadFileTab reads the open file tab's contents.
-func (s *Session) loadFileTab() {
-	id, path := s.selected, s.fileTabPath
-	if id == "" || path == "" || s.fileTabBusy {
-		return
-	}
-	s.fileTabBusy, s.fileTabErr = true, ""
-	s.call(func(ctx context.Context, c *client.Client) error {
-		file, err := c.File(ctx, id, path)
-		if err != nil {
-			return err
-		}
-		s.post(func() {
-			s.fileTabBusy = false
-			s.fileTab = file
-		})
-		return nil
-	}, func(err error) {
-		s.fileTabBusy = false
-		if err != nil {
-			s.fileTabErr = friendlyError(err)
-		}
+	var file proto.WorkspaceFile
+	s.loadPanel(id, func(ctx context.Context, c *client.Client) error {
+		var err error
+		file, err = c.File(ctx, id, path)
+		return err
+	}, func() {
+		s.fileSelected, s.file = path, file
+		s.treeView = fileView{}
 	})
 }
 
@@ -1534,51 +1530,26 @@ func (s *Session) rawFileURL(path string) string {
 
 // loadGraph reads the repository's commits for the graph surface.
 func (s *Session) loadGraph(id string) {
-	if id == "" {
-		return
-	}
-	s.rightBusy = true
-	s.call(func(ctx context.Context, c *client.Client) error {
-		commits, err := c.Graph(ctx, id)
-		if err != nil {
-			return err
-		}
-		s.post(func() {
-			s.rightBusy = false
-			s.graph = commits
-			s.rightErr = ""
-		})
-		return nil
-	}, func(err error) {
-		s.rightBusy = false
-		if err != nil {
-			s.rightErr = friendlyError(err)
-		}
+	var commits []proto.GraphCommit
+	s.loadPanel(id, func(ctx context.Context, c *client.Client) error {
+		var err error
+		commits, err = c.Graph(ctx, id)
+		return err
+	}, func() {
+		s.graph = commits
 	})
 }
 
 // loadPullRequest reads the branch's open pull request.
 func (s *Session) loadPullRequest(id string) {
-	if id == "" {
-		return
-	}
-	s.rightBusy = true
-	s.call(func(ctx context.Context, c *client.Client) error {
-		pr, detail, err := c.PullRequest(ctx, id)
-		if err != nil {
-			return err
-		}
-		s.post(func() {
-			s.rightBusy = false
-			s.pullRequest = pr
-			s.prDetail = detail
-		})
-		return nil
-	}, func(err error) {
-		s.rightBusy = false
-		if err != nil {
-			s.rightErr = friendlyError(err)
-		}
+	var pr proto.PullRequest
+	var detail string
+	s.loadPanel(id, func(ctx context.Context, c *client.Client) error {
+		var err error
+		pr, detail, err = c.PullRequest(ctx, id)
+		return err
+	}, func() {
+		s.pullRequest, s.prDetail = pr, detail
 	})
 }
 
@@ -1589,17 +1560,21 @@ func (s *Session) loadWorkingDiff(threadID string) {
 		if err != nil {
 			return err
 		}
+		patches, _ := editor.ParsePatch(diff.Patch)
 		s.post(func() {
 			if s.selected != threadID {
 				return
 			}
 			s.workingDiff = diff.Patch
 			s.workingFiles = diff.Files
-			s.rightErr = ""
+			s.workingPatches = patches
+			if s.surface == "diff" {
+				s.rightErr = ""
+			}
 		})
 		return nil
 	}, func(err error) {
-		if err != nil {
+		if err != nil && s.selected == threadID && s.surface == "diff" {
 			s.rightErr = friendlyError(err)
 		}
 	})
@@ -1620,9 +1595,15 @@ func (s *Session) stagePath(path string, stage bool) {
 		}
 		return err
 	}, func(err error) {
+		if id != s.selected {
+			return
+		}
 		if err != nil {
 			s.rightErr = friendlyError(err)
 			return
+		}
+		if !stage {
+			s.checkoutChanged()
 		}
 		s.loadWorkingDiff(id)
 		s.loadDetail(id)
@@ -1643,10 +1624,14 @@ func (s *Session) discardWorkingFiles() {
 	s.call(func(ctx context.Context, c *client.Client) error {
 		return c.DiscardFiles(ctx, id, paths)
 	}, func(err error) {
+		if id != s.selected {
+			return
+		}
 		if err != nil {
 			s.rightErr = friendlyError(err)
 			return
 		}
+		s.checkoutChanged()
 		s.loadWorkingDiff(id)
 		s.loadDetail(id)
 	})

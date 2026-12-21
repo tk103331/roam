@@ -28,15 +28,29 @@ func (s *Session) backAvailable() bool {
 	return false
 }
 
-// navigateBack moves one level back, in the same order as the on-screen
-// back buttons: a phone surface, search or settings detail first, then the
-// page itself, then the open thread.
+func (s *Session) leaveMobileThread() {
+	s.persistView()
+	s.leaveTranscript()
+	s.selected = ""
+	s.find = threadFind{}
+}
+
+// An inbox search or project page can sit underneath a conversation.
+// Unwind the visible screen first and preserve the page that opened it.
 func (s *Session) navigateBack() {
 	switch {
 	case s.showNewThread:
 		s.showNewThread = false
+	case s.mobileSurface == "files" && s.fileSelected != "":
+		s.closeFilePreview()
+	case s.mobileSurface == "files" && s.filesPath != "":
+		s.parentFolder()
 	case s.mobileSurface != "":
 		s.closeMobileSurface()
+	case s.narrow && s.selected != "" && s.find.open:
+		s.find = threadFind{}
+	case s.narrow && s.selected != "":
+		s.leaveMobileThread()
 	case s.mobileThreadSearch:
 		s.closeMobileThreadSearch()
 	case s.mobilePage == "settings":
@@ -50,8 +64,5 @@ func (s *Session) navigateBack() {
 		s.mobilePage = "threads"
 	case s.mobilePage != "threads":
 		s.mobilePage = "threads"
-	case s.narrow && s.selected != "":
-		s.persistView()
-		s.selected = ""
 	}
 }

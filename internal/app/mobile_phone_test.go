@@ -95,8 +95,8 @@ func TestUIMobileFilesOpenWithinFilesSurface(t *testing.T) {
 		return session.fileSelected == "README.md" && session.file.Content != "" && !session.rightBusy
 	}, "the file to open in Files")
 	tester.pump()
-	if session.surface != "files" || session.fileTabPath != "" {
-		t.Fatalf("the phone file left the Files surface: surface=%q tab=%q", session.surface, session.fileTabPath)
+	if session.surface != "files" || len(session.fileTabs) != 0 {
+		t.Fatalf("the phone file left the Files surface: surface=%q tabs=%v", session.surface, session.tabs)
 	}
 	if !tester.tt.HasText("Back to files") {
 		t.Fatalf("the open file has no back button: %v", tester.tt.Texts())

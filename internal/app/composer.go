@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -29,6 +30,10 @@ type composerSpec struct {
 	// room for what is typed and gives it back after. Zero keeps
 	// EditorMinLines at rest and as focused.
 	FocusLines int
+	// MaxLines bounds growth above the phone keyboard. Zero allows eight.
+	MaxLines int
+	// FocusEnd continues editing after a starter fills the field.
+	FocusEnd bool
 	// Running replaces the send button with a stop button.
 	Running bool
 	// AllowEmpty lets an empty draft be sent, as a new thread's first
@@ -75,8 +80,12 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 	if spec.EditorMinLines == 0 {
 		spec.EditorMinLines = 1
 	}
+	if spec.MaxLines == 0 {
+		spec.MaxLines = 8
+	}
 	compactLayout := compact(c)
-	separateControls := compactLayout && spec.AllowEmpty
+	phoneStart := compactLayout && spec.Draft == &s.newThreadPrompt
+	separateControls := false
 	if !compactLayout {
 		// Keep the options on the send row for as long as the page's
 		// content room allows; a page that names how much its choices need
@@ -93,16 +102,35 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 		}
 	}
 	padV, padH, gap := float32(10), float32(12), float32(8)
-	actionSize := float32(28)
+	actionSize, radius := float32(30), float32(15)
 	if touch(c) {
 		actionSize = 44
 	}
 	if compactLayout {
 		// A phone keeps a slightly roomier frame around the field.
 		padV, padH, gap = 10, 12, 10
+		radius = 10
+		if !touch(c) {
+			actionSize = 28
+		}
 	}
 	card := ui.Column(c).WidthPercent(100).Gap(gap).Padding(padV, padH).
 		Radius(14).Border(1, t.Border).Background(t.Surface)
+	if phoneStart {
+		actionSize, radius = 44, 22
+		card.Radius(21).Padding(12, 8, 8, 8).Gap(12).Background(t.Background).
+			Shadow(0, 3, 14, 0, ui.RGBA(0, 0, 0, 0.08))
+		if t.Dark {
+			card.Background(t.Surface)
+		}
+	}
+	if !compactLayout {
+		card.Radius(17).Padding(12, 10, 9, 12).Background(t.Background).
+			Shadow(0, 2, 4, 0, ui.RGBA(0, 0, 0, 0.06))
+		if t.Dark {
+			card.Background(t.Surface)
+		}
+	}
 	card.Children(func() {
 		if spec.Attachments != nil && spec.hasAttachments() {
 			spec.Attachments(c)
@@ -110,6 +138,17 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 		field := ui.TextArea(c, spec.Draft).Label(spec.Label).
 			Placeholder(spec.Placeholder).MinHeight(0).FontSize(13).FixedLineHeight(20).Autocorrect(false).
 			BorderWidth(0).Background(ui.Color{}).FocusRing(false).Padding(5, 2)
+		if spec.Draft == &s.draft {
+			field.Bind(&s.composerHandle)
+			if s.focusDraftEnd {
+				spec.FocusEnd = true
+				s.focusDraftEnd = false
+			}
+		}
+		if spec.FocusEnd {
+			end := utf8.RuneCountInString(*spec.Draft)
+			field.Focus().SetTextSelection(end, end)
+		}
 		if field.Focused() {
 			card.BorderColor(t.Accent.Alpha(0.65))
 		}
@@ -118,15 +157,19 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 			// One line at rest, room for FocusLines while typing, which
 			// the field gives back when it loses the focus.
 			if field.Focused() {
-				field.Lines(spec.FocusLines, 8)
+				field.Lines(min(spec.FocusLines, spec.MaxLines), spec.MaxLines)
 			} else {
 				field.Lines(1, 1)
 			}
 		default:
-			field.Lines(spec.EditorMinLines, 8)
+			field.Lines(spec.EditorMinLines, spec.MaxLines)
 		}
-		if compactLayout {
+		if phoneStart {
+			field.FontSize(15).FixedLineHeight(22).Padding(4, 8)
+		} else if compactLayout {
 			field.Padding(t.Space(0.75), t.Space(1.5))
+		} else {
+			field.FontSize(14).Padding(5, 5)
 		}
 		if spec.OnPaste != nil {
 			field.OnPaste(spec.OnPaste)
@@ -149,9 +192,16 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 		}
 		// Keep send outside the wrapping choices so it stays visible at
 		// every pane width. Only the choices consume extra lines.
-		ui.Row(c).FillWidth().AlignItems(ui.End).Gap(6).KeepFocus().Children(func() {
+		actions := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(6).KeepFocus()
+		if phoneStart {
+			actions.Gap(0).AlignItems(ui.Center)
+		}
+		actions.Children(func() {
 			if spec.Accessory != nil {
-				iconBtn(c, lucide.Paperclip(), i18n.T("Attach files"), spec.Accessory).Shrink(0)
+				attach := iconBtn(c, lucide.Paperclip(), i18n.T("Attach files"), spec.Accessory).Shrink(0)
+				if phoneStart {
+					attach.Size(44, 44).Radius(22)
+				}
 			}
 			choices := ui.Box(c).Grow(1).MinWidth(0)
 			if separateControls {
@@ -159,13 +209,11 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 			}
 			choices.Children(func() {
 				if separateControls {
-					if !compactLayout {
-						hint := i18n.T("Enter to send")
-						if spec.Running {
-							hint = i18n.T("Enter to queue")
-						}
-						faint(c, hint, 10).SingleLine().Tooltip(i18n.T("Shift+Enter for a new line"))
+					hint := i18n.T("Enter to send")
+					if spec.Running {
+						hint = i18n.T("Enter to queue")
 					}
+					faint(c, hint, 10).SingleLine().Tooltip(i18n.T("Shift+Enter for a new line"))
 				} else if spec.Controls != nil {
 					spec.Controls(c)
 				}
@@ -180,8 +228,11 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 			// The action is the arrow alone, as in the conversation, with its name
 			// kept for assistive technology and its tooltip.
 			send := ui.PrimaryButton(c, "").Label(spec.SendLabel).Size(actionSize, actionSize).
-				Padding(0).Radius(10).Children(func() {
-				ui.Icon(c, lucide.ArrowUp()).FontSize(15)
+				Padding(0).Radius(radius).Children(func() {
+				arrow := ui.Icon(c, lucide.ArrowUp()).FontSize(16)
+				if phoneStart {
+					arrow.FontSize(21)
+				}
 			}).Shrink(0)
 			send.Tooltip(spec.SendLabel + " · " + i18n.T("Enter to send") + " · " + i18n.T("Shift+Enter for a new line"))
 			// A candidate being composed is not part of Draft yet. Keep
@@ -190,6 +241,9 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 			composing := field.Composing()
 			if !spec.canSend() || composing {
 				send.Disabled(true)
+				if !compactLayout {
+					send.Background(t.SurfacePressed).TextColor(t.TextMuted)
+				}
 			}
 			send.OnClick(func() {
 				if spec.canSend() && !composing {
@@ -215,6 +269,14 @@ func (spec composerSpec) hasAttachments() bool {
 // pasteInto takes a paste into the composer: a file the system clipboard
 // holds becomes an attachment, text goes on to the field.
 func (s *Session) pasteInto(text string) bool {
+	return pasteImage(text, s.attachFiles)
+}
+
+func (s *Session) pasteNewThread(text string) bool {
+	return pasteImage(text, s.attachNewThreadFiles)
+}
+
+func pasteImage(text string, attach func([]pickedFile)) bool {
 	if text != "" {
 		return false
 	}
@@ -227,7 +289,7 @@ func (s *Session) pasteInto(text string) bool {
 		return false
 	}
 	name := "pasted-" + time.Now().Format("20060102-150405") + ".png"
-	s.attachFiles([]pickedFile{{Name: name, MIME: "image/png", Size: int64(len(png)), Data: png}})
+	attach([]pickedFile{{Name: name, MIME: "image/png", Size: int64(len(png)), Data: png}})
 	return true
 }
 
@@ -351,10 +413,10 @@ func (s *Session) threadControls(c *ui.Context) {
 	}
 	t := c.Theme()
 	modelLabel := s.modelDisplayName(thread.Provider, thread.Model)
-	ui.Row(c).FillWidth().MinWidth(0).Wrap().AlignItems(ui.Center).Gap(2).Children(func() {
+	ui.Row(c).FillWidth().MinWidth(0).Wrap().Justify(ui.End).AlignItems(ui.Center).Gap(2).Children(func() {
 		modelButton := toolbarButton(c, "").Label(i18n.T("Choose model: ") + modelLabel).MaxWidthPercent(100).MinWidth(0).Children(func() {
 			ui.Icon(c, lucide.Cpu()).FontSize(13)
-			ui.Text(c, shortModel(modelLabel)).FontSize(11.5).SingleLine().MinWidth(0).MaxWidth(150)
+			ui.Text(c, shortModel(modelLabel)).FontSize(12.5).FontWeight(500).TextColor(t.Text).SingleLine().MinWidth(0).MaxWidth(150)
 			ui.Icon(c, lucide.ChevronDown()).FontSize(10)
 		}).Tooltip(modelLabel)
 		s.modelPicker(c, modelButton, thread.Provider, thread.Model, s.setThreadModel)

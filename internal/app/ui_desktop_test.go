@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/tk103331/roam/internal/client"
 	"github.com/tk103331/roam/internal/i18n"
 	"github.com/tk103331/roam/internal/orchestrator"
 	"github.com/tk103331/roam/internal/proto"
@@ -83,6 +85,105 @@ func TestUIDesktopLayout(t *testing.T) {
 	click("Close right panel")
 	if session.rightOpen {
 		t.Fatal("panel did not close")
+	}
+}
+
+func TestUIDesktopThreadHistory(t *testing.T) {
+	m := newManagerForTest(&testPost{}, memoryStorage(nil))
+	for _, env := range []string{"one", "two"} {
+		s := m.newSession(client.EnvironmentProfile{ID: env, Name: env})
+		t.Cleanup(s.disposeEnvironmentSession)
+		s.connected = true
+		s.threads = []proto.Thread{{ID: "a"}, {ID: "b"}, {ID: "c"}}
+		m.profiles = append(m.profiles, s.profile)
+		m.sessions[env] = s
+	}
+	one, two := m.sessions["one"], m.sessions["two"]
+	m.active, m.current = one, "one"
+	app := &clientApp{manager: m}
+	tt := ui.NewTester(app.root, 1440, 900)
+	one.selectThread("a")
+	tt.Frame()
+	one.draft = "unsent in one"
+	one.attachments = []proto.Attachment{{ID: "attachment"}}
+	one.selectSidebarThread("one/b")
+	tt.Frame()
+	two.selectThread("c") // previously open in the other environment
+	two.showNewThread = true
+	one.selectSidebarThread("two/a")
+	tt.Frame()
+	if two.showNewThread || m.active != two || two.selected != "a" || two.draft != "" {
+		t.Fatal("cross-environment selection did not open the requested thread")
+	}
+	two.draft = "unsent in two"
+	if err := tt.Click(i18n.T("Previous thread")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if m.active != one || one.selected != "b" {
+		t.Fatal("back visited an intermediate environment selection")
+	}
+	tt.Key(ui.Cmd, ui.KeyBracketLeft)
+	tt.Frame()
+	if one.selected != "a" || one.draft != "unsent in one" || len(one.attachments) != 1 {
+		t.Fatal("keyboard back lost the draft or attachment")
+	}
+	one.removeThread("b")
+	tt.Key(ui.Cmd, ui.KeyBracketRight)
+	tt.Frame()
+	if m.active != two || two.draft != "unsent in two" {
+		t.Fatal("forward failed to skip a deleted thread or lost the second draft")
+	}
+	tt.Key(ui.Cmd, ui.KeyBracketLeft)
+	tt.Frame()
+	one.selectThread("c")
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyBracketRight)
+	tt.Frame()
+	if m.active != one || one.selected != "c" {
+		t.Fatal("opening another thread after back retained the forward branch")
+	}
+}
+
+func TestUIDesktopExpandedPanel(t *testing.T) {
+	tester, s := composerControlsEnv(t)
+	app := &clientApp{manager: tester.manager}
+	tt := ui.NewTester(app.root, 1440, 900)
+	s.setRightWidth(410)
+	for _, tab := range []string{"files", "diff", "graph", "browser"} {
+		s.showSurface(tab)
+	}
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(i18n.T(label)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	click("Expand right panel")
+	if _, ok := tt.Access(i18n.T("Send")); ok || !s.rightExpanded {
+		t.Fatal("expanded panel did not take the conversation's space")
+	}
+	click("Diff")
+	click("Close Diff")
+	if s.surface != "graph" {
+		t.Fatalf("closing a middle tab moved to %q, want graph", s.surface)
+	}
+	click("Restore split view")
+	if _, ok := tt.Access(i18n.T("Send")); !ok || s.rightWidth != 410 {
+		t.Fatal("split view did not restore the saved width and composer")
+	}
+	click("Expand right panel")
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyB)
+	tt.Frame()
+	if s.rightOpen || s.rightExpanded {
+		t.Fatal("shortcut did not dismiss the expanded panel")
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyB)
+	tt.Frame()
+	if !s.rightOpen || s.rightExpanded || s.surface != "graph" {
+		t.Fatal("reopening the panel did not restore the active tab in split view")
 	}
 }
 
@@ -192,6 +293,211 @@ func TestUIDesktopLongTitleActions(t *testing.T) {
 	}
 	if !session.renameOpen {
 		t.Fatal("thread action did not open the rename dialog")
+	}
+}
+
+func TestUIDesktopWorkspaceCard(t *testing.T) {
+	tester, session := composerControlsEnv(t)
+	session.messages = []proto.Message{{ID: "short", Role: proto.RoleUser, Content: "Short message", CreatedAt: time.Now()}}
+	tester.pump()
+	click := func(label string) {
+		t.Helper()
+		if err := tester.tt.Click(i18n.T(label)); err != nil {
+			t.Fatal(err)
+		}
+		tester.pump()
+	}
+	// A short thread starts at the top and leaves the composer at the
+	// bottom, whether the card shares the space or not.
+	checkLayout := func(w int, card bool) {
+		t.Helper()
+		tester.tt.SetSize(w, 900)
+		tester.pump()
+		message, ok := tester.tt.Find("Short message")
+		if !ok || message.Y > 120 {
+			t.Fatalf("%d: first message not at the top: %+v", w, message)
+		}
+		send, ok := tester.tt.Find(i18n.T("Send"))
+		if !ok || send.Y < 820 || send.Y+send.H > 900 {
+			t.Fatalf("%d: composer not anchored to the bottom: %+v", w, send)
+		}
+		files, visible := tester.tt.Find(i18n.T("Browse the checkout"))
+		if visible != card || (card && (send.X+send.W > files.X || message.X+message.W > files.X)) {
+			t.Fatalf("%d: workspace card visible=%v, files=%+v send=%+v message=%+v", w, visible, files, send, message)
+		}
+	}
+	checkLayout(1440, true)
+	message, _ := tester.tt.Find("Short message")
+	tester.tt.Move(message.X+4, message.Y+4)
+	tester.pump()
+	click("Edit message")
+	if session.editDraft != "Short message" {
+		t.Fatal("hover action did not open the selected message")
+	}
+	click("Cancel")
+	click("Toggle workspace details")
+	checkLayout(1440, false)
+	click("Toggle workspace details")
+	click("Choose editor")
+	if err := tester.tt.ChooseMenuItem("Zed"); err != nil {
+		t.Fatal(err)
+	}
+	tester.pump()
+	if saved, _ := session.store.GetItem("editorChoice"); saved != "zed" || !tester.tt.HasText(i18n.T("Open in %s", "Zed")) {
+		t.Fatalf("editor choice was not reflected in the workspace: %q", saved)
+	}
+	click("Browse the checkout")
+	if !session.rightOpen || session.surface != "files" {
+		t.Fatal("workspace folder did not open Files")
+	}
+	checkLayout(1000, false)
+	checkLayout(1440, true)
+	click("Review changes")
+	if session.surface != "diff" {
+		t.Fatal("workspace changes did not open Diff")
+	}
+}
+
+func TestUIDesktopRestoresThreadScrollAndFocus(t *testing.T) {
+	srv, ts, cfg := startEnv(t)
+	ctx := context.Background()
+	project, err := srv.Service.CreateProject(ctx, "Review", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Now().Add(-time.Hour)
+	create := func(name string) string {
+		t.Helper()
+		thread, err := srv.Service.CreateThread(ctx, orchestrator.CreateThreadInput{
+			ProjectID: project.ID, Title: name, Provider: "ui-fake", Model: "ui-fake-1", Permission: proto.PermissionFullAccess,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 36 {
+			text := fmt.Sprintf("%s message %02d", name, i)
+			if _, err := srv.Store.AppendMessage(ctx, proto.Message{ID: fmt.Sprintf("%s-%d", name, i), ThreadID: thread.ID,
+				Role: proto.RoleUser, Kind: proto.KindText, Content: text, CreatedAt: base.Add(time.Duration(i) * time.Second)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return thread.ID
+	}
+	a, b := create("First"), create("Second")
+	tester, s := startApp(t, ts, cfg, nil)
+	tt := ui.NewTester((&clientApp{manager: tester.manager}).root, 1200, 760)
+	tester.tt = tt
+	tester.wait(t, 10*time.Second, func() bool { return s.connected && len(s.threads) == 2 }, "both threads")
+	s.selectThread(a)
+	tester.wait(t, 5*time.Second, func() bool { return tt.HasText("First message 35") && s.transcriptState().AtEnd() }, "latest turn")
+	s.transcriptState().ScrollTo(12, ui.Start)
+	tester.pump()
+	before, ok := tt.Find("First message 12")
+	if !ok || before.Y < 40 || before.Y > 180 {
+		t.Fatalf("message did not scroll into view: %+v", before)
+	}
+	s.selectThread(b)
+	tester.wait(t, 5*time.Second, func() bool { return tt.HasText("Second message 35") && s.transcriptState().AtEnd() }, "other thread's latest turn")
+	tt.Key(ui.Cmd, ui.KeyBracketLeft)
+	tester.wait(t, 5*time.Second, func() bool { return s.detail.Thread.ID == a && tt.HasText("First message 12") }, "reading position after back")
+	after, _ := tt.Find("First message 12")
+	if before.Y != after.Y || s.transcriptState().AtEnd() {
+		t.Fatalf("message moved from y=%v to y=%v on return", before.Y, after.Y)
+	}
+	tt.Key(ui.Cmd, ui.KeyL)
+	tt.Frame()
+	if !tt.Focused(i18n.T("Message")) {
+		t.Fatal("Cmd+L did not focus the desktop message composer")
+	}
+	tt.Key(ui.Cmd, ui.KeyBracketRight)
+	tester.wait(t, 5*time.Second, func() bool { return s.detail.Thread.ID == b && tt.HasText("Second message 35") }, "latest turn after forward")
+	s.removeThread(a)
+	if s.transcriptByID[a] != nil {
+		t.Fatal("deleted thread retained its scroll state")
+	}
+}
+
+// Single keys open a surface on desktop when no text field takes them,
+// and the picker shows the same keys.
+func TestUIDesktopSurfaceShortcuts(t *testing.T) {
+	srv, ts, cfg := startEnv(t)
+	srv.Service.Providers.Register(sideRunner{})
+	ctx := context.Background()
+	project, err := srv.Service.CreateProject(ctx, "Shortcuts", gitRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := srv.Service.CreateThread(ctx, orchestrator.CreateThreadInput{
+		ProjectID: project.ID, Title: "Shortcut thread", Provider: "side-fake", Model: "side-fake-1",
+		Permission: proto.PermissionFullAccess,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tester, session := startAppAt(t, ts, cfg, 1280, 820, nil)
+	tester.wait(t, 15*time.Second, func() bool {
+		return session != nil && session.connected && len(session.threads) == 1
+	}, "the thread to arrive")
+	session.selectThread(thread.ID)
+	tester.wait(t, 10*time.Second, func() bool { return session.detail.Thread.ID == thread.ID }, "thread open")
+	session.rightOpen, session.surface, session.tabs = true, "", nil
+	// Shortcuts live on the client root; render it so the keys reach them.
+	app := &clientApp{manager: tester.manager}
+	tt := ui.NewTester(app.root, 1280, 820)
+	tt.Frame()
+	if !tt.HasText("F") || !tt.HasText("D") {
+		t.Fatal("surface shortcut hints missing from picker")
+	}
+	for _, tc := range []struct {
+		key     ui.Key
+		surface string
+	}{
+		{ui.KeyF, "files"},
+		{ui.KeyD, "diff"},
+		{ui.KeyB, "browser"},
+	} {
+		tt.Key(0, tc.key)
+		tt.Frame()
+		if session.surface != tc.surface {
+			t.Fatalf("key opened %q, want %q", session.surface, tc.surface)
+		}
+	}
+	if _, ok := tt.Access(i18n.T("Open a surface")); ok {
+		t.Fatal("the picker stayed open while a surface is showing")
+	}
+	// A visible browser keeps its own keystrokes.
+	tt.Key(0, ui.KeyD)
+	tt.Frame()
+	if session.surface != "browser" {
+		t.Fatalf("browser handed a plain key to a surface shortcut: %q", session.surface)
+	}
+	// A key still opens a surface while the panel is closed, and the
+	// visible terminal then keeps its own keys.
+	session.rightOpen = false
+	tt.Frame()
+	tt.Key(0, ui.KeyT)
+	tt.Frame()
+	if !session.rightOpen || session.surface != "terminal" {
+		t.Fatalf("shortcut did not open the terminal: open=%v surface=%q", session.rightOpen, session.surface)
+	}
+	tt.Key(0, ui.KeyF)
+	tt.Frame()
+	if session.surface != "terminal" {
+		t.Fatalf("terminal handed a plain key to a surface shortcut: %q", session.surface)
+	}
+	// Typing in a field never triggers a surface.
+	session.openSurface("diff")
+	tt.Frame()
+	if err := tt.Click(i18n.T("Search threads")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("f")
+	before := session.surface
+	tt.Key(0, ui.KeyF)
+	tt.Frame()
+	if session.surface != before {
+		t.Fatal("a surface shortcut fired while typing in a field")
 	}
 }
 

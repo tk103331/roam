@@ -2,9 +2,47 @@ package app
 
 import (
 	"encoding/json"
+	"net/url"
 	"path/filepath"
 	"strings"
 )
+
+func (s *Session) fileRoot() string {
+	thread := s.detail.Thread
+	if thread.WorktreePath != "" {
+		return thread.WorktreePath
+	}
+	if project, ok := s.projectByID(thread.ProjectID); ok && project.Path != "" {
+		return project.Path
+	}
+	if git := s.detail.Git; git != nil {
+		return git.Root
+	}
+	return ""
+}
+
+// Resolve local Markdown links against the remote checkout. Only an
+// explicit file and line in inline code should turn into a link.
+func messageFile(root, dest string, inline bool) (string, filePosition) {
+	if !inline {
+		if strings.HasPrefix(dest, "file:///") {
+			dest = strings.TrimPrefix(dest, "file://")
+		}
+		decoded, err := url.PathUnescape(dest)
+		if err != nil {
+			return "", filePosition{}
+		}
+		dest = decoded
+	}
+	name, pos := splitFilePosition(dest)
+	if inline && (pos.line == 0 || !looksLikePath(name)) {
+		return "", filePosition{}
+	}
+	if strings.ContainsAny(name, ":?#\x00\r\n") || strings.HasPrefix(name, "//") || strings.HasSuffix(name, "/") {
+		return "", filePosition{}
+	}
+	return toolFileRelative(root, name), pos
+}
 
 // toolChangedFiles is the set of files a file-editing tool names in its
 // input. Providers describe edits differently, so this reads the usual

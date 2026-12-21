@@ -26,8 +26,10 @@ func (s *Session) narrowView(c *ui.Context) {
 			return
 		}
 		ui.Column(c).Fill().Children(func() {
-			s.mobileHeader(c)
-			ui.Box(c).Grow(1).FillWidth().Clip().Children(func() {
+			if !s.find.open {
+				s.mobileHeader(c)
+			}
+			ui.Box(c.Key("mobile-thread")).Grow(1).FillWidth().Clip().Children(func() {
 				s.threadPane(c)
 			})
 			s.mobileStatus(c)
@@ -41,17 +43,14 @@ func (s *Session) narrowView(c *ui.Context) {
 // and the entries to its surfaces.
 func (s *Session) mobileHeader(c *ui.Context) {
 	t := c.Theme()
-	ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(6, 10).
+	ui.Row(c).AlignItems(ui.Center).Gap(2).Padding(6, 6).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		iconBtn(c, lucide.ArrowLeft(), i18n.T("Back to the thread list"), func() {
-			s.persistView()
-			s.selected = ""
-		})
+		iconBtn(c, lucide.ArrowLeft(), i18n.T("Back to the thread list"), s.leaveMobileThread)
 		title := s.detail.Thread.Title
 		if title == "" {
 			title = i18n.T("Thread")
 		}
-		ui.Text(c, title).FontSize(17).FontWeight(600).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+		ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(t.Text).MaxLines(2).FixedLineHeight(20).Grow(1).MinWidth(0)
 		if s.detail.Thread.ID != "" {
 			iconBtn(c, lucide.Folder(), i18n.T("Files"), func() {
 				s.openMobileSurface("files")
@@ -75,6 +74,9 @@ func (s *Session) mobileHeader(c *ui.Context) {
 				s.openMobileSurface("terminal")
 			})
 			iconBtn(c, lucide.Ellipsis(), i18n.T("Thread actions"), nil).PopoverMenuButton(func(m *ui.Menu) {
+				if m.Item(i18n.T("Find in thread")).Chosen() {
+					s.openThreadFind()
+				}
 				if m.Item(i18n.T("Rename thread…")).Chosen() {
 					s.askRenameThread(s.detail.Thread)
 				}
@@ -95,58 +97,117 @@ func (s *Session) mobileHeader(c *ui.Context) {
 	})
 }
 
-// mobileNewThread is the phone's new-thread screen. The greeting sits
-// under the header and the workspace choices and composer are pinned to
-// the bottom, so the input is in reach of the thumb and the keyboard
-// instead of floating at the top with dead space underneath.
+// Keep the composer within thumb reach. When the keyboard opens, give
+// the greeting's space to the draft before scrolling the controls.
 func (s *Session) mobileNewThread(c *ui.Context) {
 	t := c.Theme()
-	create := func() { s.createPreparedThread(strings.TrimSpace(s.newThreadPrompt) != "") }
-	disabled := s.threadBusy || s.newThreadProj == ""
-	_, height := c.Size()
-	// The scroll's viewport is the window inside the safe areas, under the
-	// header row: padding 6+6, the control height and a one-pixel border.
-	safeTop, _, safeBottom, _ := c.SafeArea()
-	viewport := max(float32(0), height-safeTop-safeBottom-controlMinHeight(c)-13)
+	target := s.newThreadTarget()
+	if target == nil {
+		target = s
+	}
+	create := func() { s.createPreparedThread(strings.TrimSpace(target.newThreadPrompt) != "") }
+	disabled := target.threadBusy || target.newThreadProj == ""
+	width, height := c.Size()
+	top, right, bottom, left := c.SafeArea()
+	const headerHeight = 56
+	viewport := max(float32(0), height-top-bottom-headerHeight)
+	// Reserve the workspace row, tool buttons and card padding first.
+	lines := min(8, max(1, int((viewport-160)/22)))
+	room := viewport
+	if target.newThreadPrompt != "" {
+		room -= float32(lines-1) * 22
+	}
+	inset := float32(16)
+	if width-left-right < 370 {
+		inset = 12
+	}
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(6, 10).
-			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			iconBtn(c, lucide.X(), i18n.T("Cancel new thread"), func() {
-				s.showNewThread = false
+		ui.Row(c).Height(headerHeight).Shrink(0).AlignItems(ui.Center).Padding(6, inset-6).Children(func() {
+			ui.Row(c).Width(74).Children(func() {
+				ui.ButtonBase(c).Label(i18n.T("Cancel new thread")).Size(44, 44).Center().Children(func() {
+					ui.Box(c).Size(32, 32).Radius(16).Background(t.Surface).Center().Children(func() {
+						ui.Icon(c, lucide.X()).FontSize(18).TextColor(t.Text)
+					})
+				}).OnClick(func() { s.showNewThread = false })
 			})
-			text(c, i18n.T("New thread"), 17, t.Text, 600).Grow(1)
-			toolbarButton(c, i18n.T("Create")).TextColor(t.Accent).Disabled(disabled).OnClick(create)
+			text(c, i18n.T("New thread"), 17, t.Text, 600).Grow(1).TextAlign(ui.Center).SingleLine()
+			ui.Row(c).Width(74).Justify(ui.End).Children(func() {
+				toolbarButton(c, i18n.T("Create")).FontSize(15).FontWeight(600).MinHeight(44).
+					TextColor(t.Accent).Disabled(disabled).OnClick(create)
+			})
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).WidthPercent(100).MinHeight(viewport).Padding(24, 16, 20, 16).Gap(16).Children(func() {
-				// The greeting takes the room the composer leaves, centered
-				// above it, so the page reads from the middle down instead
-				// of leaving all the free space under the composer.
+			ui.Column(c).FillWidth().MinHeight(viewport).Padding(8, inset, 14, inset).Children(func() {
+				focus := false
 				ui.Box(c).Grow(1).FillWidth().Center().Children(func() {
-					s.newThreadHero(c)
+					if room >= 340 {
+						focus = target.mobileThreadGreeting(c, room >= 440)
+					}
 				})
-				ui.Column(c).WidthPercent(100).Gap(12).Children(func() {
-					s.newThreadContext(c)
-					s.composerCard(c, composerSpec{
-						Draft:        &s.newThreadPrompt,
+				ui.Column(c.Key("thread-start")).FillWidth().Gap(10).Children(func() {
+					target.newThreadContext(c, s.openNewProjectForThread)
+					target.composerCard(c, composerSpec{
+						Draft:        &target.newThreadPrompt,
 						Label:        i18n.T("New thread message"),
-						Placeholder:  i18n.T("Ask anything. @ files, $ skills, / commands"),
+						Placeholder:  i18n.T("Describe a task or ask a question…"),
+						FocusEnd:     focus,
 						FocusLines:   3,
+						MaxLines:     lines,
 						AllowEmpty:   true,
 						SendDisabled: disabled,
 						SendLabel:    i18n.T("Create thread"),
 						OnSend:       create,
-						Attachments:  s.newThreadAttachmentChips,
-						Accessory:    func() { s.pickNewThreadAttachments() },
-						Controls:     s.newThreadControls,
-						OnDropFiles:  s.attachNewThreadPaths,
-						OnPaste:      s.pasteInto,
+						Attachments:  target.newThreadAttachmentChips,
+						Accessory:    target.pickNewThreadAttachments,
+						Controls:     target.newThreadControls,
+						OnDropFiles:  target.attachNewThreadPaths,
+						OnPaste:      target.pasteNewThread,
 					})
 				})
 			})
 		})
-		s.mobileStatus(c)
+		target.mobileStatus(c)
 	})
+}
+
+// A starter only fills an empty draft. The reader can edit it before sending.
+func (s *Session) mobileThreadGreeting(c *ui.Context, roomy bool) bool {
+	t := c.Theme()
+	project, _ := s.projectByID(s.newThreadProj)
+	subtitle := i18n.T("Choose a project to get started.")
+	if project.Name != "" {
+		subtitle = i18n.T("Start a new thread in %s.", project.Name)
+	}
+	focus := false
+	ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(8, 0, 20, 0).Gap(7).Children(func() {
+		if roomy {
+			ui.Box(c).Size(76, 76).Radius(38).Background(ui.Hex("#31b781").Alpha(0.08)).Center().Margin(0, 0, 10, 0).Children(func() {
+				ui.Image(c, roamMark).Size(52, 52)
+				ui.Icon(c, lucide.Sparkles()).Absolute().Top(1).Right(-9).FontSize(18).TextColor(ui.Hex("#46b68c"))
+				ui.Box(c).Absolute().Left(-5).Bottom(12).Size(6, 6).Radius(3).Background(ui.Hex("#75d6ac"))
+			})
+		}
+		text(c, i18n.T("What should we build?"), 25, t.Text, 650).TextAlign(ui.Center)
+		text(c, subtitle, 14, t.TextMuted).TextAlign(ui.Center).MaxLines(2)
+		if !roomy || s.newThreadPrompt != "" || s.threadBusy || project.ID == "" {
+			return
+		}
+		ui.Row(c).Gap(8).Margin(16, 0, 0, 0).MaxWidthPercent(100).Children(func() {
+			starter := func(icon *ui.SVG, label, prompt string) {
+				b := toolbarButton(c, "").Label(label).MinHeight(44).MinWidth(0).Padding(6, 11).Gap(6).Radius(22).
+					Border(1, t.Border).Children(func() {
+					ui.Icon(c, icon).FontSize(15).TextColor(t.TextMuted).Shrink(0)
+					text(c, label, 12.5, t.Text, 500).SingleLine().MinWidth(0)
+				})
+				if b.Clicked() {
+					s.newThreadPrompt, focus = prompt, true
+				}
+			}
+			starter(lucide.FolderOpen(), i18n.T("Explore project"), i18n.T("Explain how this project is organized and where to start reading the code."))
+			starter(lucide.Lightbulb(), i18n.T("Plan a feature"), i18n.T("Help me plan this feature: "))
+		})
+	})
+	return focus
 }
 
 // mobileSurfaceView is a phone surface shown over the thread.

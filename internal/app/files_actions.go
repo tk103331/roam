@@ -50,31 +50,36 @@ func (s *Session) confirmFileEntry() {
 		return
 	}
 	s.fileEntryBusy, s.fileEntryErr = true, ""
+	var to string
+	if mode == "rename" {
+		to = path.Join(path.Dir(target), name)
+	}
 	s.call(func(ctx context.Context, c *client.Client) error {
 		switch mode {
 		case "file", "folder":
 			return c.CreateWorkspaceEntry(ctx, id, target, name, mode == "folder")
 		case "rename":
-			to := name
-			if dir := path.Dir(target); dir != "." && dir != "/" {
-				to = dir + "/" + name
-			}
 			return c.RenameWorkspaceEntry(ctx, id, target, to)
 		case "delete":
 			return c.DeleteWorkspaceEntry(ctx, id, target)
 		}
 		return nil
 	}, func(err error) {
+		if id != s.selected {
+			return
+		}
 		s.fileEntryBusy = false
 		if err != nil {
 			s.fileEntryErr = friendlyError(err)
 			return
 		}
 		if mode == "rename" || mode == "delete" {
+			s.updateFileTabs(target, to)
 			if s.fileSelected == target {
 				s.fileSelected, s.file = "", proto.WorkspaceFile{}
 			}
 		}
+		s.resetFileIndex()
 		s.closeFileEntry()
 		s.loadFiles(s.filesPath)
 	})
@@ -163,7 +168,10 @@ func (s *Session) fileTreeMenu(c *ui.Context, entry proto.WorkspaceEntry) func(m
 			}
 		} else {
 			if m.Item(i18n.T("Open")).Chosen() {
-				s.openFile(entry.Path)
+				s.openFileTab(entry.Path)
+			}
+			if !compact(c) && m.Item(i18n.T("Add to draft")).Chosen() {
+				s.mentionFile(entry.Path)
 			}
 			if m.Item(i18n.T("Open externally")).Chosen() {
 				s.openFileExternally(c, entry.Path)

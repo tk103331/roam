@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tk103331/roam/internal/proto"
 
@@ -384,8 +385,7 @@ func updateThread(ctx context.Context, db executor, t proto.Thread) error {
 	return nil
 }
 
-// DeleteThread removes a thread and its history.
-// SearchMessages finds text messages holding query, newest first.
+// SearchMessageHits finds text messages holding query, newest first.
 func (s *Store) SearchMessageHits(ctx context.Context, query string, limit int) ([]proto.MessageHit, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -424,24 +424,20 @@ func (s *Store) SearchMessageHits(ctx context.Context, query string, limit int) 
 // messageSnippet trims a message around its first match.
 func messageSnippet(content, query string) string {
 	content = strings.Join(strings.Fields(content), " ")
+	query = strings.Join(strings.Fields(query), " ")
 	lower := strings.ToLower(content)
-	at := strings.Index(lower, strings.ToLower(query))
-	if at < 0 {
-		at = 0
-	}
-	start := at - 40
-	if start < 0 {
-		start = 0
-	}
-	end := at + len(query) + 100
-	if end > len(content) {
-		end = len(content)
-	}
-	snippet := strings.TrimSpace(content[start:end])
+	// Lowercasing can change byte widths. Count characters in the folded
+	// prefix and slice the original at character boundaries.
+	offset := max(0, strings.Index(lower, strings.ToLower(query)))
+	at := utf8.RuneCountInString(lower[:offset])
+	runes := []rune(content)
+	start := max(0, at-40)
+	end := min(len(runes), at+utf8.RuneCountInString(query)+100)
+	snippet := strings.TrimSpace(string(runes[start:end]))
 	if start > 0 {
 		snippet = "…" + snippet
 	}
-	if end < len(content) {
+	if end < len(runes) {
 		snippet += "…"
 	}
 	return snippet

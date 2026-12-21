@@ -106,7 +106,7 @@ func TestMobileBackWalksUpSubpages(t *testing.T) {
 }
 
 // TestMobileNewThreadWorkspaceRow keeps the project, checkout and branch
-// choices on one sideways-scrolling line on a phone, and drops the desktop
+// choices visible on one line on a phone, and drops the desktop
 // "Enter to send" hint from the phone's new-thread composer.
 func TestMobileNewThreadWorkspaceRow(t *testing.T) {
 	srv, ts, cfg := startEnv(t)
@@ -149,14 +149,14 @@ func TestMobileNewThreadWorkspaceRow(t *testing.T) {
 		if tc.rect.Y+tc.rect.H > worktreeBtn.Bounds.Y+worktreeBtn.Bounds.H+1 {
 			t.Fatalf("%s wrapped onto another row: %+v vs %+v", tc.name, tc.rect, worktreeBtn.Bounds)
 		}
-		if tc.rect.X < 0 {
-			t.Fatalf("%s starts outside the window: %+v", tc.name, tc.rect)
+		if tc.rect.X < 0 || tc.rect.X+tc.rect.W > 390 {
+			t.Fatalf("%s extends outside the window: %+v", tc.name, tc.rect)
 		}
 	}
 	if tester.tt.HasText(i18n.T("Enter to send")) {
 		t.Fatal("the phone's new-thread composer still shows the desktop Enter hint")
 	}
-	hero, ok := tester.tt.Access(i18n.T("What should we build in"))
+	hero, ok := tester.tt.Access(i18n.T("What should we build?"))
 	if !ok || hero.Bounds.Y < 150 || hero.Bounds.Y+hero.Bounds.H > worktreeBtn.Bounds.Y {
 		t.Fatalf("the greeting is not centered above the composer: %+v (present=%v)", hero.Bounds, ok)
 	}

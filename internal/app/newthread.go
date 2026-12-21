@@ -25,7 +25,7 @@ func (s *Session) newThreadPage(c *ui.Context) {
 				ui.Column(c).WidthPercent(100).MaxWidth(800).Gap(24).Children(func() {
 					s.newThreadHero(c)
 					ui.Column(c).FillWidth().Gap(10).Children(func() {
-						s.newThreadContext(c)
+						s.newThreadContext(c, s.openNewProjectForThread)
 						s.composerCard(c, composerSpec{
 							Draft:          &s.newThreadPrompt,
 							Label:          i18n.T("New thread message"),
@@ -47,7 +47,7 @@ func (s *Session) newThreadPage(c *ui.Context) {
 							ContentMaxWidth:  800,
 							ControlsMinWidth: s.newThreadControlsMinWidth(),
 							OnDropFiles:      s.attachNewThreadPaths,
-							OnPaste:          s.pasteInto,
+							OnPaste:          s.pasteNewThread,
 						})
 					})
 					if s.connErr != "" {
@@ -87,61 +87,61 @@ func (s *Session) newThreadHero(c *ui.Context) {
 
 // newThreadContext keeps project, checkout and branch in one wrapping
 // workspace bar immediately above the message.
-func (s *Session) newThreadContext(c *ui.Context) {
-	projectID := s.newThreadProj
+func (s *Session) newThreadContext(c *ui.Context, newProject func()) {
+	project, _ := s.projectByID(s.newThreadProj)
 	projectLabel := i18n.T("Choose project")
-	gitProject := false
-	for _, project := range s.projects {
-		if project.ID == projectID {
-			projectLabel = project.Name
-			gitProject = project.IsGit
-			break
-		}
+	if project.Name != "" {
+		projectLabel = project.Name
 	}
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		// On a phone the workspace choices share one sideways-scrolling
-		// line instead of wrapping the branch field onto its own row.
+		row := ui.Row(c).FillWidth().AlignItems(ui.Center)
 		if compact(c) {
-			ui.ScrollHorizontal(c).FillWidth().Gap(8).Children(func() {
-				s.newThreadProjectPicker(c, projectLabel)
-				if gitProject {
-					s.newThreadWorktreeChoice(c)
-				}
-			})
+			row.Background(c.Theme().Surface).Radius(14)
 		} else {
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
-				s.newThreadProjectPicker(c, projectLabel)
-				if gitProject {
-					s.newThreadWorktreeChoice(c)
-				}
-			})
+			row.Wrap().Gap(6)
 		}
-		if gitProject {
+		row.Children(func() {
+			s.newThreadProjectPicker(c, projectLabel, newProject)
+			if project.IsGit {
+				s.newThreadWorktreeChoice(c)
+			}
+		})
+		if project.IsGit {
 			s.newThreadWorkspaceNote(c)
 		}
 	})
 }
 
-// newThreadPillPadding gives the workspace pills more room to breathe on
-// a phone, where they share one line.
-func newThreadPillPadding(c *ui.Context) (float32, float32) {
-	if compact(c) {
-		return 7, 10
+// Keep every selector reachable even when a project or branch name is long.
+func workspaceChoice(c *ui.Context, icon *ui.SVG, label, value string) ui.Element {
+	t := c.Theme()
+	phone := compact(c)
+	b := toolbarButton(c, "").Label(label).MinWidth(0).MaxWidthPercent(100)
+	if phone {
+		b.Grow(1).Basis(0).Height(44).Gap(5).Padding(0, 6).Radius(12).Justify(ui.Center).TextColor(t.Text)
+	} else {
+		b.Border(1, t.Border).Radius(8)
 	}
-	return 5, 8
+	width, _ := c.Size()
+	return b.Children(func() {
+		glyph := ui.Icon(c, icon).FontSize(14).Shrink(0)
+		name := ui.Text(c, value).FontSize(12).SingleLine().MinWidth(0).MaxWidth(160)
+		if phone {
+			glyph.FontSize(15).TextColor(t.TextMuted)
+			name.FontSize(12.5).FontWeight(500)
+		}
+		if !phone || width >= 360 {
+			ui.Icon(c, lucide.ChevronDown()).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+		}
+	})
 }
 
 // newThreadProjectPicker is the workspace selector that opens the project
 // menu of a new thread.
-func (s *Session) newThreadProjectPicker(c *ui.Context, projectLabel string) {
-	padV, padH := newThreadPillPadding(c)
-	toolbarButton(c, "").Label(i18n.T("Project: ")+projectLabel).Padding(padV, padH).
-		TextColor(c.Theme().Text).Border(1, c.Theme().Border).Radius(8).
-		MaxWidthPercent(100).MinWidth(0).Tooltip(i18n.T("Project: ") + projectLabel).Children(func() {
-		ui.Icon(c, lucide.Folder()).FontSize(14)
-		ui.Text(c, projectLabel).FontSize(12).SingleLine().MinWidth(0).MaxWidth(160)
-		ui.Icon(c, lucide.ChevronDown()).FontSize(10)
-	}).PopoverMenuButton(func(m *ui.Menu) {
+func (s *Session) newThreadProjectPicker(c *ui.Context, projectLabel string, newProject func()) {
+	label := i18n.T("Project: ") + projectLabel
+	button := workspaceChoice(c, lucide.Folder(), label, projectLabel).TextColor(c.Theme().Text).Tooltip(label)
+	button.PopoverMenuButton(func(m *ui.Menu) {
 		for _, project := range s.projects {
 			project := project
 			if m.Item(project.Name).Checked(s.newThreadProj == project.ID).Chosen() {
@@ -150,7 +150,7 @@ func (s *Session) newThreadProjectPicker(c *ui.Context, projectLabel string) {
 		}
 		m.Separator()
 		if m.Item(i18n.T("New project")).Chosen() {
-			s.openNewProjectForThread()
+			newProject()
 		}
 	})
 }
@@ -168,14 +168,11 @@ func (s *Session) newThreadWorktreeChoice(c *ui.Context) {
 	} else if s.newThreadExistingWT != "" {
 		worktreeLabel = i18n.T("Previous worktree")
 	}
-	padV, padH := newThreadPillPadding(c)
-	toolbarButton(c, "").Label(i18n.T("Worktree: ")+worktreeLabel).Padding(padV, padH).
-		Border(1, c.Theme().Border).Radius(8).MaxWidthPercent(100).MinWidth(0).
-		Tooltip(i18n.T("The selected branch will be checked out in the project.")).Children(func() {
-		ui.Icon(c, lucide.GitFork()).FontSize(14)
-		ui.Text(c, worktreeLabel).FontSize(12).SingleLine().MinWidth(0).MaxWidth(160)
-		ui.Icon(c, lucide.ChevronDown()).FontSize(10)
-	}).PopoverMenuButton(func(m *ui.Menu) {
+	if compact(c) {
+		ui.Box(c).Width(1).Height(18).Background(c.Theme().Border).Shrink(0)
+	}
+	checkout := workspaceChoice(c, lucide.GitFork(), i18n.T("Worktree: ")+worktreeLabel, worktreeLabel)
+	checkout.Tooltip(i18n.T("The selected branch will be checked out in the project.")).PopoverMenuButton(func(m *ui.Menu) {
 		if m.Item(i18n.T("Current checkout")).Checked(!s.newThreadWT && s.newThreadExistingWT == "").Chosen() {
 			s.newThreadWT, s.newThreadExistingWT = false, ""
 		}
@@ -202,20 +199,14 @@ func (s *Session) newThreadWorktreeChoice(c *ui.Context) {
 		// the project and checkout choices, not as a wide text field.
 		branchName := strings.TrimSpace(s.newThreadBase)
 		buttonLabel := i18n.T("Branch")
-		if branchName != "" {
+		if branchName == "" {
+			branchName = buttonLabel
+		} else {
 			buttonLabel = i18n.T("Branch: ") + branchName
 		}
-		branch := toolbarButton(c, "").Label(buttonLabel).Padding(padV, padH).
-			Border(1, c.Theme().Border).Radius(8).MaxWidthPercent(100).MinWidth(0).
-			Tooltip(i18n.T("The selected branch will be checked out in the project.")).Children(func() {
-			ui.Icon(c, lucide.GitBranch()).FontSize(14)
-			shown := branchName
-			if shown == "" {
-				shown = i18n.T("Choose a branch")
-			}
-			ui.Text(c, shown).FontSize(12).SingleLine().MinWidth(0).MaxWidth(140)
-			ui.Icon(c, lucide.ChevronDown()).FontSize(10)
-		}).Disabled(s.newThreadExistingWT != "" || s.newThreadBranchesBusy)
+		ui.Box(c).Width(1).Height(18).Background(c.Theme().Border).Shrink(0)
+		branch := workspaceChoice(c, lucide.GitBranch(), buttonLabel, branchName).Tooltip(buttonLabel).
+			Disabled(s.newThreadExistingWT != "" || s.newThreadBranchesBusy)
 		branch.PopoverMenuButton(func(m *ui.Menu) {
 			for _, name := range s.branchNames() {
 				name := name
@@ -286,12 +277,36 @@ func (s *Session) newThreadControlsMinWidth() float32 {
 // keep separate pills.
 func (s *Session) newThreadControls(c *ui.Context) {
 	phone := compact(c)
-	build := func() {
-		agent := toolbarButton(c, "").Label(i18n.T("Agent") + " " + s.newThreadAgentLabel()).MaxWidthPercent(100).MinWidth(0).Children(func() {
-			ui.Icon(c, lucide.Bot()).FontSize(13)
-			ui.Text(c, s.newThreadAgentLabel()).FontSize(11.5).SingleLine().MaxWidth(110)
-			ui.Icon(c, lucide.ChevronDown()).FontSize(10)
+	width, _ := c.Size()
+	choice := func(icon *ui.SVG, label, value string, limit float32, chevron bool) ui.Element {
+		b := toolbarButton(c, "").Label(label).MaxWidthPercent(100).MinWidth(0)
+		if phone {
+			b.Gap(3).MinHeight(44).MinWidth(44).Padding(0, 4).TextColor(c.Theme().Text)
+		}
+		return b.Children(func() {
+			if !phone {
+				ui.Icon(c, icon).FontSize(13)
+			}
+			name := ui.Text(c, value).FontSize(11.5).SingleLine().MinWidth(0).MaxWidth(limit)
+			if phone {
+				name.FontSize(12.5).FontWeight(500)
+			}
+			if chevron {
+				ui.Icon(c, lucide.ChevronDown()).FontSize(10).Shrink(0)
+			}
 		})
+	}
+	build := func() {
+		agentName, modelName := s.newThreadAgentLabel(), s.newThreadModelLabel()
+		provider := agentName
+		if phone && agentName == "Claude Code" {
+			provider = "Claude"
+			modelName = strings.TrimPrefix(modelName, "Claude ")
+		}
+		agent := choice(lucide.Bot(), i18n.T("Agent")+" "+agentName, provider, 110, true)
+		if phone {
+			agent.MaxWidthPercent(40)
+		}
 		agent.PopoverMenuButton(func(m *ui.Menu) {
 			for _, candidate := range s.providers {
 				candidate := candidate
@@ -307,11 +322,7 @@ func (s *Session) newThreadControls(c *ui.Context) {
 				}
 			}
 		})
-		modelButton := toolbarButton(c, "").Label(i18n.T("Model")).Tooltip(s.newThreadModelLabel()).MaxWidthPercent(100).MinWidth(0).Children(func() {
-			ui.Icon(c, lucide.Cpu()).FontSize(13)
-			ui.Text(c, shortModel(s.newThreadModelLabel())).FontSize(11.5).SingleLine().MinWidth(0).MaxWidth(140)
-			ui.Icon(c, lucide.ChevronDown()).FontSize(10)
-		})
+		modelButton := choice(lucide.Cpu(), i18n.T("Model"), shortModel(modelName), 140, width >= 350).Tooltip(s.newThreadModelLabel())
 		if phone {
 			modelButton = modelButton.Grow(1)
 		}
@@ -319,13 +330,14 @@ func (s *Session) newThreadControls(c *ui.Context) {
 			s.newThreadModel, s.newThreadProv = model.ID, model.Provider
 		})
 		if phone {
-			s.configPopover(c, []configOption{s.newThreadPermissionOption()})
+			config := iconBtn(c, lucide.SlidersHorizontal(), i18n.T("Config"), nil).Size(44, 44).Shrink(0)
+			configMenu(c, config, []configOption{s.newThreadPermissionOption()})
 			return
 		}
 		s.configOptions(c, []configOption{s.newThreadPermissionOption()})
 	}
 	if phone {
-		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(4).Children(build)
+		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(build)
 		return
 	}
 	ui.Row(c).FillWidth().MinWidth(0).Wrap().AlignItems(ui.Center).Gap(2).Children(build)

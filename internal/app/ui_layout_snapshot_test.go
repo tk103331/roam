@@ -25,7 +25,16 @@ func TestUILayoutSnapshots(t *testing.T) {
 	srv, ts, cfg := startEnv(t)
 	srv.Service.Providers.Register(sideRunner{})
 	ctx := context.Background()
-	project, err := srv.Service.CreateProject(ctx, "Demo", gitRepo(t))
+	repo := gitRepo(t)
+	for _, dir := range []string{"client", "server"} {
+		if err := os.Mkdir(filepath.Join(repo, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, dir, "main.go"), []byte("package "+dir+"\n\nfunc Run() {\n\tprintln(\"ready\")\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	project, err := srv.Service.CreateProject(ctx, "Demo", repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +55,7 @@ func TestUILayoutSnapshots(t *testing.T) {
 		name string
 		w, h int
 		dark bool
-	}{{"desktop", 1440, 960, false}, {"desktop-dark", 1440, 960, true}, {"narrow-desktop", 1000, 760, false},
+	}{{"wide-desktop", 1800, 1040, false}, {"desktop", 1440, 960, false}, {"desktop-dark", 1440, 960, true}, {"narrow-desktop", 1000, 760, false},
 		{"short-desktop", 900, 600, false}, {"phone", 390, 844, false}, {"small-phone", 320, 568, false}, {"phone-dark", 390, 844, true}} {
 		t.Run(size.name, func(t *testing.T) {
 			tester, session := startAppAt(t, ts, cfg, size.w, size.h, nil)
@@ -80,10 +89,42 @@ func TestUILayoutSnapshots(t *testing.T) {
 			}
 			save("conversation")
 			if size.w >= 760 {
+				tester.tt.Key(ui.Cmd, ui.KeyF)
+				tester.tt.Type("hello")
+				tester.pump()
+				save("find")
+				tester.tt.Key(0, ui.KeyEscape)
+				tester.tt.Key(ui.Cmd, ui.KeyK)
+				tester.pump()
+				save("palette")
+				tester.tt.Key(0, ui.KeyEscape)
+				tester.tt.Key(ui.Cmd, ui.KeyP)
+				tester.wait(t, 5*time.Second, func() bool { return tester.tt.HasText("README.md") }, "file picker")
+				save("quick-open")
+				tester.tt.Key(0, ui.KeyEscape)
 				session.openSurface("diff")
-				tester.wait(t, 15*time.Second, func() bool { return !session.rightBusy }, "diff")
+				tester.wait(t, 15*time.Second, func() bool { return len(session.workingFiles) == 2 }, "diff")
 				tester.pump()
 				save("diff")
+				session.rightExpanded = true
+				tester.pump()
+				save("expanded")
+				session.openFileTab("client/main.go")
+				session.openFileTab("server/main.go")
+				tester.wait(t, 5*time.Second, func() bool { return tester.accessValueHas("package server") }, "file tabs")
+				save("file-tabs-expanded")
+				if err := tester.tt.Click(i18n.T("Restore split view")); err != nil {
+					t.Fatal(err)
+				}
+				tester.pump()
+				save("file-tabs")
+				if err := tester.tt.Click(i18n.T("Go to line")); err != nil {
+					t.Fatal(err)
+				}
+				tester.tt.Type("4:2")
+				tester.pump()
+				save("go-to-line")
+				tester.tt.Key(0, ui.KeyEscape)
 				session.openNewThreadIn(project.ID)
 				tester.wait(t, 15*time.Second, func() bool { return !session.newThreadBranchesBusy }, "branches")
 				tester.pump()
@@ -99,12 +140,41 @@ func TestUILayoutSnapshots(t *testing.T) {
 				session.selected, session.mobilePage = "", "threads"
 				tester.pump()
 				save("inbox")
+				if err := tester.tt.Click(i18n.T("Search threads")); err != nil {
+					t.Fatal(err)
+				}
+				tester.tt.Type("hello")
+				if err := tester.tt.Click(i18n.T("Messages")); err != nil {
+					t.Fatal(err)
+				}
+				tester.wait(t, 5*time.Second, func() bool { return len(session.mobileSearch.hits) == 2 }, "message results")
+				save("search")
+				if err := tester.tt.Click("hello"); err != nil {
+					t.Fatal(err)
+				}
+				tester.wait(t, 5*time.Second, func() bool { return session.find.current() == "m1" }, "selected message")
+				save("find")
+				session.leaveMobileThread()
+				session.closeMobileThreadSearch()
 				session.mobilePage = "projects"
 				tester.pump()
 				save("projects")
 				session.openNewThreadIn(project.ID)
 				tester.wait(t, 15*time.Second, func() bool { return !session.newThreadBranchesBusy }, "branches")
 				save("new-thread")
+				lang := i18n.Current()
+				i18n.Set(i18n.Chinese)
+				tester.pump()
+				save("new-thread-zh")
+				i18n.Set(lang)
+				tester.pump()
+				if err := tester.tt.Click(i18n.T("Plan a feature")); err != nil {
+					t.Fatal(err)
+				}
+				tester.tt.SetInsets(24, 0, 270, 0)
+				tester.pump()
+				save("new-thread-keyboard")
+				tester.tt.SetInsets(0, 0, 0, 0)
 			}
 			session.showNewThread = false
 			session.openSettings()

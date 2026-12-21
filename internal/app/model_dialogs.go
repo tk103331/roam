@@ -54,20 +54,21 @@ func (s *Session) createBranch() {
 	if id == "" || name == "" {
 		return
 	}
+	var branches []proto.Branch
 	s.call(func(ctx context.Context, c *client.Client) error {
-		branches, err := c.CreateBranch(ctx, id, name)
-		if err != nil {
-			return err
-		}
-		s.post(func() {
-			s.branches = branches
-			s.loadDetail(id)
-		})
-		return nil
+		var err error
+		branches, err = c.CreateBranch(ctx, id, name)
+		return err
 	}, func(err error) {
+		if s.selected != id {
+			return
+		}
 		if err != nil {
 			s.connErr = friendlyError(err)
+			return
 		}
+		s.branches = branches
+		s.loadDetail(id)
 	})
 }
 
@@ -81,10 +82,14 @@ func (s *Session) pullBranch() {
 		_, _, err := c.PullBranch(ctx, id)
 		return err
 	}, func(err error) {
+		if s.selected != id {
+			return
+		}
 		if err != nil {
 			s.connErr = friendlyError(err)
 			return
 		}
+		s.checkoutChanged()
 		s.loadDetail(id)
 		s.loadBranches(id)
 		s.loadWorkingDiff(id)
@@ -492,7 +497,7 @@ func (s *Session) loadBranches(threadID string) {
 		})
 		return nil
 	}, func(err error) {
-		if err != nil {
+		if err != nil && s.selected == threadID {
 			s.gitNote = friendlyError(err)
 		}
 	})
@@ -506,23 +511,24 @@ func (s *Session) switchBranch(name string) {
 	}
 	s.gitBusy = true
 	s.gitNote = i18n.T("Switching branch…")
+	var branches []proto.Branch
 	s.call(func(ctx context.Context, c *client.Client) error {
-		branches, err := c.SwitchBranch(ctx, id, name)
-		if err != nil {
-			return err
-		}
-		s.post(func() {
-			s.gitBusy = false
-			s.branches = branches
-			s.gitNote = i18n.T("On ") + name
-			s.loadDetail(id)
-		})
-		return nil
+		var err error
+		branches, err = c.SwitchBranch(ctx, id, name)
+		return err
 	}, func(err error) {
-		if err != nil {
-			s.gitBusy = false
-			s.gitNote = friendlyError(err)
+		s.gitBusy = false
+		if s.selected != id {
+			return
 		}
+		if err != nil {
+			s.gitNote = friendlyError(err)
+			return
+		}
+		s.checkoutChanged()
+		s.branches = branches
+		s.gitNote = i18n.T("On ") + name
+		s.loadDetail(id)
 	})
 }
 
@@ -731,26 +737,20 @@ func (s *Session) loadPatchDiff() {
 		return
 	}
 	s.patchDiffBusy, s.patchDiffErr = true, ""
+	run, rev := s.patchDiffRunID, s.patchDiffRev
+	var patch string
 	s.call(func(ctx context.Context, c *client.Client) error {
-		var patch string
 		var err error
 		if kind == "run" {
-			patch, err = c.Diff(ctx, id, s.patchDiffRunID)
+			patch, err = c.Diff(ctx, id, run)
 		} else {
-			patch, err = c.CommitDiff(ctx, id, s.patchDiffRev)
+			patch, err = c.CommitDiff(ctx, id, rev)
 		}
-		if err != nil {
-			return err
-		}
-		s.post(func() {
-			s.patchDiffBusy = false
-			if strings.TrimSpace(patch) == "" {
-				patch = i18n.T("This change made no diff.")
-			}
-			s.patchDiffPatch = patch
-		})
-		return nil
+		return err
 	}, func(err error) {
+		if s.selected != id || s.patchDiffRev != rev || s.patchDiffRunID != run {
+			return
+		}
 		s.patchDiffBusy = false
 		if err != nil {
 			if kind == "run" {
@@ -758,7 +758,12 @@ func (s *Session) loadPatchDiff() {
 			} else {
 				s.patchDiffErr = patchDiffError(err)
 			}
+			return
 		}
+		if strings.TrimSpace(patch) == "" {
+			patch = i18n.T("This change made no diff.")
+		}
+		s.patchDiffPatch = patch
 	})
 }
 
@@ -1191,6 +1196,7 @@ func (s *Session) openNewThreadIn(projectID string) {
 }
 
 func (s *Session) openNewThread() {
+	s.rightExpanded = false
 	if s.mobileThreadSearch {
 		s.closeMobileThreadSearch()
 	}
@@ -1244,55 +1250,68 @@ func (s *Session) setSidebarWidth(w float32) {
 // openPalette searches the environment's threads and commands.
 func (s *Session) openPalette() {
 	s.connErr = ""
-	s.searchHits = nil
-	s.searchErr = ""
+	s.filePicker = nil
+	s.paletteQuery = ""
+	s.paletteRow = -1
+	s.paletteSearch.reset()
 	s.showPalette = true
 }
 
 func (s *Session) closePalette() {
-	s.searchSeq++
-	if s.searchTimer != nil {
-		s.searchTimer()
-		s.searchTimer = nil
-	}
+	s.filePicker = nil
+	s.paletteSearch.reset()
 	s.showPalette = false
 }
 
-// searchMessages debounces a message search for the palette.
-func (s *Session) searchMessages(query string) {
-	if s.searchTimer != nil {
-		s.searchTimer()
-		s.searchTimer = nil
+// The palette and phone inbox can have independent queries, including
+// when a window changes size while results are still arriving.
+type messageSearch struct {
+	hits  []proto.MessageHit
+	err   string
+	busy  bool
+	seq   int
+	timer func() bool
+}
+
+func (r *messageSearch) reset() {
+	if r.timer != nil {
+		r.timer()
 	}
+	*r = messageSearch{seq: r.seq + 1}
+}
+
+func (s *Session) searchMessages(r *messageSearch, query string) {
+	r.reset()
 	query = strings.TrimSpace(query)
-	s.searchSeq++
-	s.searchErr = ""
-	if len(query) < 2 {
-		s.searchHits = nil
+	if query == "" || s.client() == nil {
 		return
 	}
-	seq := s.searchSeq
-	s.searchTimer = s.after(250*time.Millisecond, func() {
-		s.searchTimer = nil
+	r.busy = true
+	seq := r.seq
+	r.timer = s.after(250*time.Millisecond, func() {
+		if r.seq != seq {
+			return
+		}
+		r.timer = nil
+		if s.client() == nil {
+			r.busy = false
+			return
+		}
+		var hits []proto.MessageHit
 		s.call(func(ctx context.Context, c *client.Client) error {
-			hits, err := c.SearchMessages(ctx, query, 20)
-			if err != nil {
-				return err
-			}
-			s.post(func() {
-				if s.searchSeq != seq {
-					return
-				}
-				s.searchHits = hits
-			})
-			return nil
+			var err error
+			hits, err = c.SearchMessages(ctx, query, 20)
+			return err
 		}, func(err error) {
-			if s.searchSeq != seq {
+			if r.seq != seq {
 				return
 			}
+			r.busy = false
 			if err != nil {
-				s.searchErr = friendlyError(err)
+				r.err = friendlyError(err)
+				return
 			}
+			r.hits = hits
 		})
 	})
 }
@@ -1300,6 +1319,10 @@ func (s *Session) searchMessages(query string) {
 // runCommand runs the palette row with id, closing the palette first so
 // the dialog or thread it opens has the screen.
 func (s *Session) runCommand(id string) {
+	var position filePosition
+	if s.filePicker != nil {
+		position = s.filePicker.position
+	}
 	s.closePalette()
 	switch {
 	case id == "new-thread":
@@ -1312,18 +1335,24 @@ func (s *Session) runCommand(id string) {
 		s.toggleShowArchived()
 	case id == "toggle-sidebar":
 		s.setSidebarOpen(!s.sidebarOpen)
+	case id == "toggle-panel":
+		s.setRightOpen(!s.rightOpen)
+	case id == "find-thread":
+		s.openThreadFind()
+	case id == "quick-open":
+		s.openFilePicker()
+	case strings.HasPrefix(id, "file:"):
+		s.openFileAt(strings.TrimPrefix(id, "file:"), position)
+	case strings.HasPrefix(id, "surface:"):
+		s.showSurface(strings.TrimPrefix(id, "surface:"))
 	case strings.HasPrefix(id, "thread:"):
 		if threadID := strings.TrimPrefix(id, "thread:"); threadID != "" {
-			if strings.Contains(threadID, "/") {
-				s.selectSidebarThread(threadID)
-			} else {
-				s.selectThread(threadID)
-			}
+			s.selectSidebarThread(threadID)
 		}
 	case strings.HasPrefix(id, "message:"):
 		parts := strings.SplitN(strings.TrimPrefix(id, "message:"), ":", 2)
 		if len(parts) == 2 && parts[0] != "" {
-			s.selectThread(parts[0])
+			s.openMessageHit(parts[0], parts[1], s.paletteQuery)
 		}
 	}
 }
@@ -1440,9 +1469,8 @@ func (s *Session) confirmDelete() {
 			if s.selected != "" {
 				for _, id := range removed {
 					if id == s.selected {
-						s.selected = ""
-						s.messages = nil
-						s.detail = proto.ThreadDetail{}
+						s.draft, s.attachments = "", nil
+						s.selectThread("")
 						break
 					}
 				}
@@ -1451,12 +1479,6 @@ func (s *Session) confirmDelete() {
 			return
 		}
 		s.removeThread(target.ID)
-		if s.selected == target.ID {
-			s.selected = ""
-			s.messages = nil
-			s.detail = proto.ThreadDetail{}
-			s.running = false
-		}
 	})
 }
 
@@ -1503,10 +1525,7 @@ func (s *Session) setArchived(t proto.Thread, archived bool) {
 			s.upsertThread(updated)
 		}
 		if archived && !s.showArchived && s.selected == t.ID {
-			s.selected = ""
-			s.messages = nil
-			s.detail = proto.ThreadDetail{}
-			s.running = false
+			s.selectThread("")
 		}
 	})
 }

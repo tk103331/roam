@@ -114,4 +114,14 @@ func TestUIGraphCommitDoubleClickDiff(t *testing.T) {
 		return session.diffSplit && len(session.patchDiffs) > 0 &&
 			session.patchDiffs[0].Layout == editor.DiffSplit
 	}, "the diff to switch back to two columns")
+	if err := tester.tt.Click(i18n.T("Open %s in workspace", "README.md")); err != nil {
+		t.Fatal(err)
+	}
+	tester.wait(t, 5*time.Second, func() bool {
+		tab := session.fileTabs[session.surface]
+		return tab != nil && tab.file.Path == "README.md" && tab.view.editor != nil
+	}, "commit change in the checkout")
+	if pos := cursorPosition(session.fileTabs[session.surface].view.editor); pos.line != 2 {
+		t.Fatalf("commit link landed at %v", pos)
+	}
 }

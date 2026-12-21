@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/tk103331/roam/internal/orchestrator"
 	"github.com/tk103331/roam/internal/proto"
 )
@@ -77,13 +79,7 @@ func TestUIPaletteSearch(t *testing.T) {
 		}
 		return n == 1
 	}, "the query to narrow the rows")
-	// Enter on the narrowed list opens the hit: runCommand with the row's
-	// id, which is what list.Submitted does.
-	for _, item := range session.paletteItems() {
-		if strings.Contains(strings.ToLower(item.label), "second") {
-			session.runCommand(item.id)
-		}
-	}
+	tester.tt.Key(0, ui.KeyEnter)
 	tester.wait(t, 5*time.Second, func() bool {
 		tester.post.drain()
 		tester.tt.Frame()
@@ -104,7 +100,15 @@ func TestUIPaletteSearch(t *testing.T) {
 	tester.wait(t, 5*time.Second, func() bool {
 		return session.showPalette
 	}, "the palette to open again")
-	_ = context.Background
+	if session.paletteQuery != "" || len(session.paletteSearch.hits) != 0 {
+		t.Fatal("reopened palette retained the previous query or message results")
+	}
+	tester.tt.Key(0, ui.KeyDown)
+	tester.tt.Key(0, ui.KeyEnter)
+	tester.pump()
+	if !session.showNewProject || session.showPalette {
+		t.Fatal("Down and Enter did not run the second action from the search field")
+	}
 }
 
 // TestUISettingsDefaults saves the environment's default provider,

@@ -117,10 +117,9 @@ type Session struct {
 	sideAttachments []proto.Attachment
 
 	// message search
-	searchHits  []proto.MessageHit
-	searchErr   string
-	searchSeq   int
-	searchTimer func() bool
+	paletteSearch messageSearch
+	mobileSearch  messageSearch
+	find          threadFind
 
 	// editor
 	editorChoice string
@@ -177,6 +176,11 @@ type Session struct {
 	settingsSaveErr       string
 	mobilePage            string
 	mobileThreadSearch    bool
+	mobileSearchFocus     bool
+	mobileSearchMessages  bool
+	mobileQuery           string
+	mobileInboxScroll     ui.ScrollState
+	mobileResultsScroll   ui.ScrollState
 	mobileSettledClosed   bool
 	mobileSettingsDetail  string
 	mobileSurface         string
@@ -204,6 +208,7 @@ type Session struct {
 	diffTitle             string
 	workingDiff           string
 	workingFiles          []proto.DiffFile
+	workingPatches        []editor.FilePatch
 	diffSplit             bool
 	diffDiscard           string
 	editingMessage        proto.Message
@@ -271,6 +276,7 @@ type Session struct {
 	newThreadBranchesSeq  int
 
 	sidebarOpen      bool
+	workspaceHidden  bool
 	sidebarWidth     float32
 	sidebarQuery     string
 	sidebarCollapsed map[string]bool
@@ -282,12 +288,17 @@ type Session struct {
 	fileIndex       []proto.WorkspaceEntry
 	fileIndexThread string
 	fileIndexBusy   bool
+	fileIndexErr    string
+	fileIndexSeq    uint64
 
 	agentCommands       []proto.AgentCommand
 	agentCommandsThread string
 	agentCommandsBusy   bool
 
 	rightOpen     bool
+	rightExpanded bool
+	panelHandle   ui.Handle
+	revealTab     bool
 	rightWidth    float32
 	surface       string
 	filesPath     string
@@ -305,6 +316,7 @@ type Session struct {
 	file            proto.WorkspaceFile
 	rightErr        string
 	rightBusy       bool
+	rightLoadSeq    uint64
 	pullRequest     proto.PullRequest
 	prDetail        string
 	graph           []proto.GraphCommit
@@ -316,6 +328,7 @@ type Session struct {
 	terminalSession proto.TerminalSession
 	terminals       []proto.TerminalSession
 	terminalBusy    bool
+	terminalSeq     uint64
 	terminalErr     string
 	terminalHub     *terminalHub
 
@@ -329,7 +342,12 @@ type Session struct {
 	// scroll places of the lists and panels.
 	sidebarList    ui.ListState
 	sidebarRows    []inboxRow
+	sidebarSearch  ui.Handle
+	sidebarMatch   string
+	composerHandle ui.Handle
+	focusDraftEnd  bool
 	transcriptList ui.ListState
+	transcriptByID map[string]*ui.ListState
 	tabs           []string
 	paletteList    ui.ListState
 	paletteRow     int
@@ -344,6 +362,7 @@ type Session struct {
 	deleteOpen    bool
 	editOpen      bool
 	paletteQuery  string
+	filePicker    *filePicker
 	diffFileIndex int
 	deviceShot    string
 	// deviceBitmapCache is the decoded screenshot, made once per shot.
@@ -366,19 +385,10 @@ type Session struct {
 	// the reader chose.
 	graphQuery    string
 	graphSelected string
-	// fileTab backs a file opened from the Files tree in its own tab.
-	fileTabPath string
-	fileTab     proto.WorkspaceFile
-	fileTabBusy bool
-	fileTabErr  string
-	// fileWrap wraps long lines in the file viewer, kept across opens;
-	// fileView is the open code file's editor, kept so its selection and
-	// find bar survive a frame.
-	fileWrap     bool
-	fileView     *editor.State
-	fileViewPath string
-	fileViewText string
-	fileViewWrap bool
+	// The Files tree has its own inline preview, separate from desktop tabs.
+	fileTabs map[string]*fileTab
+	treeView fileView
+	fileWrap bool
 	// diffState is the diff viewer's state for the patch diffStateKey,
 	// kept across frames.
 	diffState    *editor.DiffState
@@ -438,6 +448,7 @@ func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile c
 		sidebarWidth:      260,
 		rightWidth:        360,
 		attachmentDrafts:  map[string][]proto.Attachment{},
+		transcriptByID:    map[string]*ui.ListState{},
 		customModels:      map[string][]proto.Model{},
 		drafts:            map[string]string{},
 		pinned:            map[string]bool{},

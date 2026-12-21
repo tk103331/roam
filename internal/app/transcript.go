@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -122,16 +123,22 @@ func (s *Session) turnRunning(group turnGroup) bool {
 // threadPane is the open thread: the transcript above the composer, with
 // what waits to send between them.
 func (s *Session) threadPane(c *ui.Context) {
-	padding := float32(24)
+	padding := float32(22)
 	if compact(c) {
 		padding = 16
 	}
 	ui.Column(c).Fill().Children(func() {
-		ui.Box(c).Grow(1).FillWidth().ClipY().Children(func() {
+		if s.find.open {
+			s.threadFindBar(c)
+		}
+		ui.Box(c.Key("transcript")).Grow(1).FillWidth().ClipY().Children(func() {
 			s.transcript(c)
 			s.transcriptJumpButton(c)
 		})
-		ui.Column(c).Padding(8, padding, 16, padding).AlignItems(ui.Center).Children(func() {
+		if compact(c) && s.find.open {
+			return
+		}
+		ui.Column(c.Key("thread-composer")).Padding(8, padding, 16, padding).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).WidthPercent(100).MaxWidth(760).Gap(6).Children(func() {
 				s.queuedBlock(c)
 				s.planBanner(c)
@@ -156,6 +163,10 @@ func (s *Session) threadPane(c *ui.Context) {
 					spec.Controls = s.threadControlsMobile
 					spec.FocusLines = 3
 				} else {
+					spec.Placeholder = i18n.T("Ask anything. @ files, $ skills, / commands")
+					if _, height := c.Size(); height >= 640 {
+						spec.EditorMinLines = 2
+					}
 					spec.Controls = s.threadControls
 				}
 				card := s.composerCard(c, spec)
@@ -169,10 +180,14 @@ func (s *Session) threadPane(c *ui.Context) {
 // a reply streams in.
 func (s *Session) transcript(c *ui.Context) {
 	t := c.Theme()
+	list := s.transcriptState()
 	groups := groupMessages(s.messages)
-	s.transcriptList.Key = func(i int) any { return groups[i].ID }
-	s.transcriptList.FollowEnd = true
-	s.transcriptList.FollowAnimation = &ui.Smooth
+	if s.find.open {
+		s.revealMatch(groups)
+	}
+	list.Key = func(i int) any { return groups[i].ID }
+	list.FollowEnd = true
+	list.FollowAnimation = &ui.Smooth
 	if len(groups) == 0 {
 		ui.Column(c).Fill().Center().Gap(6).Children(func() {
 			text(c, i18n.T("No messages yet"), 14, t.TextMuted, 600)
@@ -181,16 +196,27 @@ func (s *Session) transcript(c *ui.Context) {
 		})
 		return
 	}
-	ui.List(c, &s.transcriptList, len(groups), func(i int) {
+	justify := ui.Start
+	padding := float32(22)
+	if compact(c) {
+		// Phones keep the latest message above the composer, the way
+		// messaging apps do; desktop starts a short transcript at the top.
+		justify = ui.End
+		padding = 20
+	} else if groups[0].Day == i18n.T("Today") {
+		groups[0].Day = ""
+	}
+	ui.List(c, list, len(groups), func(i int) {
 		s.turn(c, groups[i])
-	}).Grow(1).FillWidth().Gap(14).Padding(16, 20).Justify(ui.End)
+	}).Grow(1).FillWidth().Gap(14).Padding(24, padding, 16, padding).Justify(justify)
 }
 
 // transcriptJumpButton floats over the message stream's bottom corner
 // when the reader has scrolled up, so one tap returns to the latest turn
 // and resumes following new output.
 func (s *Session) transcriptJumpButton(c *ui.Context) {
-	if len(s.messages) == 0 || s.transcriptList.AtEnd() {
+	list := s.transcriptState()
+	if len(s.messages) == 0 || list.AtEnd() {
 		return
 	}
 	t := c.Theme()
@@ -209,7 +235,7 @@ func (s *Session) transcriptJumpButton(c *ui.Context) {
 		ui.Icon(c, lucide.ChevronDown()).FontSize(21).TextColor(t.AccentText)
 	})
 	if b.Clicked() {
-		s.transcriptList.ScrollToEnd()
+		list.ScrollToEnd()
 	}
 }
 
@@ -305,15 +331,33 @@ func turnFoldRow(c *ui.Context, summary, key string, open bool, toggle func()) {
 // renderMessage draws one message: the reader's in a bubble, the
 // agent's as Markdown, the steps as cards.
 func (s *Session) renderMessage(c *ui.Context, m proto.Message) {
+	if s.find.open && s.find.current() == m.ID && m.ID != "" {
+		hit := ui.Column(c).FillWidth().MinWidth(0).Radius(10).Padding(6).
+			Background(c.Theme().Accent.Alpha(0.08)).Border(1, c.Theme().Accent.Alpha(0.5))
+		hit.Children(func() { s.messageBody(c, m) })
+		if s.find.reveal {
+			hit.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
+			s.find.reveal = false
+		}
+		return
+	}
+	s.messageBody(c, m)
+}
+
+func (s *Session) messageBody(c *ui.Context, m proto.Message) {
 	t := c.Theme()
 	if m.Role == proto.RoleUser {
-		ui.Column(c).AlignItems(ui.End).Gap(3).MinWidth(0).Children(func() {
-			ui.Column(c).MaxWidth(560).Padding(8, 12).Radius(12).
-				Background(t.Accent.Alpha(0.07)).
-				Gap(3).Children(func() {
-				ui.Text(c, i18n.T("You")).FontSize(10.5).FontWeight(600).TextColor(t.TextMuted)
+		message := ui.Column(c).AlignItems(ui.End).Gap(3).MinWidth(0)
+		message.Children(func() {
+			bubble := ui.Column(c).MaxWidth(560).Padding(8, 12).Radius(12).Background(t.Surface).Gap(3)
+			font := float32(13)
+			if !compact(c) {
+				bubble.Padding(12, 14).Radius(16).Background(t.SurfaceHover)
+				font = 14
+			}
+			bubble.Children(func() {
 				if m.Content != "" {
-					ui.Text(c, m.Content).FontSize(13).FixedLineHeight(19).TextColor(t.Text).Selectable()
+					ui.Text(c, m.Content).FontSize(font).FixedLineHeight(19).TextColor(t.Text).Selectable()
 				}
 				if len(m.Attachments) > 0 {
 					ui.Row(c).Wrap().Gap(8).Children(func() {
@@ -328,7 +372,7 @@ func (s *Session) renderMessage(c *ui.Context, m proto.Message) {
 					})
 				}
 			})
-			s.messageFooter(c, m)
+			s.messageFooter(c, m, message)
 		})
 		return
 	}
@@ -358,19 +402,52 @@ func (s *Session) renderMessage(c *ui.Context, m proto.Message) {
 		}
 		return
 	}
-	ui.Column(c).Gap(3).MinWidth(0).Children(func() {
-		brandWordmark(c, 11).Margin(0, 0, 2, 0)
+	message := ui.Column(c).Gap(3).MinWidth(0)
+	message.Children(func() {
 		text := s.markdownPreview(m.Content, "")
+		options := s.md
+		if !compact(c) {
+			s.messageLinks(c, message, &options)
+		}
 		if m.Status == "running" {
-			markdown.Stream(c, text, &s.md)
+			markdown.Stream(c, text, &options)
 		} else {
-			markdown.View(c, text, &s.md)
+			markdown.View(c, text, &options)
 		}
 		if m.Status == "cancelled" {
 			faint(c, i18n.T("Stopped."), 11.5)
 		}
-		s.messageFooter(c, m)
+		s.messageFooter(c, m, message)
 	})
+}
+
+func (s *Session) messageLinks(c *ui.Context, message ui.Element, options *markdown.Options) {
+	root := s.fileRoot()
+	options.CodeLink = func(code string) (string, bool) {
+		if name, _ := messageFile(root, code, true); name != "" {
+			return url.PathEscape(code), true
+		}
+		return "", false
+	}
+	// OnLink also takes over Markdown's built-in heading navigation.
+	type heading struct {
+		name    string
+		version uint64
+	}
+	anchor := ui.Local(message, "heading", func() heading { return heading{} })
+	options.Anchor, options.AnchorVersion = anchor.name, anchor.version
+	options.OnLink = func(dest string) {
+		switch {
+		case strings.HasPrefix(dest, "#"):
+			anchor.name, anchor.version = dest, anchor.version+1
+		case ui.SafeToOpen(dest):
+			c.OpenURL(dest)
+		default:
+			if name, pos := messageFile(root, dest, false); name != "" {
+				s.openFileAt(name, pos)
+			}
+		}
+	}
 }
 
 // foldCard is one disclosure a row toggles: the state lives in the
@@ -468,7 +545,7 @@ func (s *Session) toolCard(c *ui.Context, m proto.Message) {
 				if detail := prettyDetail(m.Detail); detail != "" {
 					detailBlock(c, "Input", detail)
 				}
-				if body := truncate(m.Content, 6000); strings.TrimSpace(body) != "" {
+				if body := s.toolOutput(m); strings.TrimSpace(body) != "" {
 					detailBlock(c, "Output", body)
 				}
 				if m.Detail == "" && strings.TrimSpace(m.Content) == "" {
@@ -482,16 +559,14 @@ func (s *Session) toolCard(c *ui.Context, m proto.Message) {
 // changedFilesBlock lists the files a tool call changed.
 func (s *Session) changedFilesBlock(c *ui.Context, files []string) {
 	t := c.Theme()
-	root := ""
-	if git := s.detail.Git; git != nil {
-		root = git.Root
-	}
+	root := s.fileRoot()
 	ui.Column(c).Gap(2).Children(func() {
 		faint(c, i18n.T("Changed files"), 10)
 		ui.Column(c).Gap(1).Children(func() {
 			for _, path := range files {
 				path := path
-				relative := toolFileRelative(root, path)
+				name, pos := splitFilePosition(path)
+				relative := toolFileRelative(root, name)
 				if relative == "" {
 					ui.Row(c).AlignItems(ui.Center).Gap(5).Padding(2, 4).Children(func() {
 						ui.Icon(c, lucide.FileText()).FontSize(11).TextColor(t.TextMuted)
@@ -499,14 +574,12 @@ func (s *Session) changedFilesBlock(c *ui.Context, files []string) {
 					})
 					continue
 				}
-				target := relative
 				fileRow := clickableRow(c, path, func() {
 					ui.Icon(c, lucide.FileText()).FontSize(11).TextColor(t.TextMuted)
 					ui.Text(c, path).FontSize(11).Font("monospace").TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
 				}).AlignItems(ui.Center).Gap(5).Padding(2, 4).Radius(5)
 				if fileRow.Clicked() {
-					s.showSurface("files")
-					s.openFile(target)
+					s.openFileAt(relative, pos)
 				}
 			}
 		})
@@ -626,7 +699,7 @@ func dayLabel(at time.Time) string {
 }
 
 // messageFooter is a message's time and its actions.
-func (s *Session) messageFooter(c *ui.Context, m proto.Message) {
+func (s *Session) messageFooter(c *ui.Context, m proto.Message, message ui.Element) {
 	action := func(svg *ui.SVG, label string, run func()) ui.Element {
 		b := iconBtn(c, svg, label, run)
 		if !touch(c) {
@@ -634,7 +707,12 @@ func (s *Session) messageFooter(c *ui.Context, m proto.Message) {
 		}
 		return b
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(2).Padding(2, 0, 0, 2).Children(func() {
+	footer := ui.Row(c).AlignItems(ui.Center).Gap(2).Padding(2, 0, 0, 2)
+	// Reserve the action row so hovering a message never shifts the list.
+	if !compact(c) && !touch(c) && !c.Preferences().NoHover && !message.Hovered() && !message.FocusWithin() {
+		footer.Opacity(0)
+	}
+	footer.Children(func() {
 		faint(c, m.CreatedAt.Local().Format("3:04 PM"), 10).MarginEnd(5)
 		if strings.TrimSpace(m.Content) != "" {
 			action(lucide.Copy(), i18n.T("Copy message"), func() { s.setClipboard(m.Content) })

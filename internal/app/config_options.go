@@ -120,12 +120,7 @@ func (s *Session) sideChatPermissionOption(thread proto.Thread) configOption {
 // config pills next to the model picker. A phone always gathers them,
 // and a desktop pane does so when a side panel squeezes it.
 func (s *Session) configOptionsCollapsed(c *ui.Context) bool {
-	width, _ := c.Size()
-	if compact(c) {
-		return true
-	}
-	_, room, _ := s.desktopPaneWidths(width)
-	return room < 700
+	return compact(c) || s.middleRoom(c) < 700
 }
 
 // configOptions draws the session's config settings. Several settings
@@ -226,6 +221,10 @@ func (s *Session) configPopover(c *ui.Context, opts []configOption) {
 		ui.Text(c, i18n.T("Config")).FontSize(11.5).SingleLine().MinWidth(0)
 		ui.Icon(c, lucide.ChevronDown()).FontSize(10)
 	})
+	configMenu(c, anchor, opts)
+}
+
+func configMenu(c *ui.Context, anchor ui.Element, opts []configOption) {
 	open := ui.Local(anchor, "session-config", func() bool { return false })
 	anchor.OnClick(func() { *open = !*open })
 	ui.PopoverBase(c, anchor, open, func(panel ui.Element) {

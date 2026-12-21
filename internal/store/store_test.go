@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,14 @@ func openTest(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+func TestMessageSnippetUnicode(t *testing.T) {
+	content := strings.Repeat("前", 60) + "检查\n结果" + strings.Repeat("后", 120)
+	want := "…" + strings.Repeat("前", 40) + "检查 结果" + strings.Repeat("后", 100) + "…"
+	if got := messageSnippet(content, "检查\n结果"); got != want {
+		t.Fatalf("snippet split a character or missed the match: %q", got)
+	}
 }
 
 func TestProjectsAndThreads(t *testing.T) {

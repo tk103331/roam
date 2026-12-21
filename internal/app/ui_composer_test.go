@@ -145,6 +145,9 @@ func TestUIGitDialog(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(repo, "only-main.txt"), []byte("change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command("git", "branch", "feature")
 	cmd.Dir = repo
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -197,14 +200,21 @@ func TestUIGitDialog(t *testing.T) {
 		tester.tt.Frame()
 		return len(session.branches) >= 2
 	}, "the branches to arrive")
+	session.ensureFileIndex()
+	tester.wait(t, 5*time.Second, func() bool { return len(session.fileIndex) == 2 }, "main branch files")
+	session.openFileTab("README.md")
+	tester.wait(t, 5*time.Second, func() bool { return session.fileTabs[session.surface].file.Content == "changed\n" }, "main branch README")
 	session.switchBranch("feature")
 	tester.wait(t, 10*time.Second, func() bool {
 		tester.post.drain()
 		tester.tt.Frame()
-		return git.Status(ctx, repo).Branch == "feature"
+		return !session.gitBusy && git.Status(ctx, repo).Branch == "feature"
 	}, "the branch to switch")
 	tester.pump()
 	if !tester.tt.HasText("feature") {
 		t.Fatalf("the dialog does not show the branch: %v", tester.tt.Texts())
 	}
+	session.ensureFileIndex()
+	tester.wait(t, 5*time.Second, func() bool { return len(session.fileIndex) == 1 && session.fileIndex[0].Path == "README.md" }, "feature branch files")
+	tester.wait(t, 5*time.Second, func() bool { return session.fileTabs[session.surface].file.Content == "demo\n" }, "feature branch README")
 }

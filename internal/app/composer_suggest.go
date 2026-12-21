@@ -197,13 +197,13 @@ type composerSuggestState struct {
 // composerMentions shows the files named with @ in the draft.
 func (s *Session) composerMentions(c *ui.Context) {
 	t := c.Theme()
-	paths := mentionPaths(s.draft)
-	if len(paths) == 0 {
+	mentions := draftMentions(s.draft)
+	if len(mentions) == 0 {
 		return
 	}
 	ui.Row(c).Wrap().Gap(4).Padding(0, 0, 4, 0).Children(func() {
-		for _, path := range paths {
-			path := path
+		for _, mention := range mentions {
+			path := mention.path
 			ui.Row(c).AlignItems(ui.Center).Gap(4).Padding(3, 7).Radius(7).
 				MaxWidth(280).Background(t.Background).Children(func() {
 				ui.Icon(c, lucide.FileText()).FontSize(11).TextColor(t.TextMuted)

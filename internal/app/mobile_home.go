@@ -26,7 +26,7 @@ type mobileThread struct {
 // first, then by recency.
 func (s *Session) mobileThreads() []mobileThread {
 	sessions := []*Session{s}
-	if s.manager != nil {
+	if s.manager != nil && len(s.manager.profiles) > 0 {
 		sessions = nil
 		for _, p := range s.manager.profiles {
 			if session := s.manager.sessions[p.ID]; session != nil {
@@ -34,10 +34,11 @@ func (s *Session) mobileThreads() []mobileThread {
 			}
 		}
 	}
-	query := strings.ToLower(strings.TrimSpace(s.sidebarQuery))
+	query := strings.ToLower(strings.TrimSpace(s.mobileQuery))
 	archived := s.showArchived
 	var rows []mobileThread
 	for _, session := range sessions {
+		envMatch := query != "" && strings.Contains(strings.ToLower(session.envName()), query)
 		projects := map[string]proto.Project{}
 		for _, p := range session.projects {
 			projects[p.ID] = p
@@ -46,7 +47,7 @@ func (s *Session) mobileThreads() []mobileThread {
 			if thread.Archived && !archived {
 				continue
 			}
-			if query != "" && !threadMatches(thread, query) {
+			if query != "" && !envMatch && !threadMatches(thread, query) && !strings.Contains(strings.ToLower(projects[thread.ProjectID].Name), query) {
 				continue
 			}
 			rows = append(rows, mobileThread{
@@ -81,15 +82,21 @@ func (s *Session) mobileHomeScreen(c *ui.Context) {
 			case "projects":
 				s.mobileProjectsPage(c)
 			default:
-				s.mobileThreadsPage(c)
+				if s.mobileThreadSearch && s.mobileSearchMessages {
+					s.mobileMessageResults(c)
+				} else {
+					s.mobileThreadsPage(c)
+				}
+				if !s.mobileThreadSearch {
+					s.mobileComposeButton(c)
+				}
 			}
 		})
-		s.mobileComposeButton(c)
 		s.mobileStatus(c)
 		// A settings section is a detail page with its own back button:
 		// hiding the tab bar gives its form the room and keeps the
 		// hierarchy to one direction.
-		if !(s.mobilePage == "settings" && s.mobileSettingsDetail != "") {
+		if !s.mobileThreadSearch && !(s.mobilePage == "settings" && s.mobileSettingsDetail != "") {
 			s.mobileBottomNavigation(c)
 		}
 	})
@@ -100,12 +107,7 @@ func (s *Session) mobileHomeScreen(c *ui.Context) {
 func (s *Session) mobileHomeHeader(c *ui.Context) {
 	t := c.Theme()
 	if s.mobilePage == "threads" && s.mobileThreadSearch {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(10, 14).Children(func() {
-			iconBtn(c, lucide.ChevronLeft(), i18n.T("Close search"), s.closeMobileThreadSearch)
-			field := ui.SearchField(c, &s.sidebarQuery).Label(i18n.T("Search threads")).
-				Placeholder(i18n.T("Search threads")).MinHeight(controlMinHeight(c)).AutoFocus().Grow(1)
-			_ = field
-		})
+		s.mobileSearchHeader(c)
 		return
 	}
 	var title string
@@ -152,7 +154,7 @@ func (s *Session) mobileHomeHeader(c *ui.Context) {
 		}
 		if s.mobilePage == "threads" {
 			iconBtn(c, lucide.Search(), i18n.T("Search threads"), func() {
-				s.mobileThreadSearch = true
+				s.mobileThreadSearch, s.mobileSearchFocus = true, true
 			})
 		}
 		if s.mobilePage == "projects" {
@@ -186,9 +188,12 @@ func (s *Session) mobileHomeHeader(c *ui.Context) {
 func (s *Session) mobileThreadsPage(c *ui.Context) {
 	t := c.Theme()
 	rows := s.mobileThreads()
+	filtering := strings.TrimSpace(s.mobileQuery) != ""
 	var completed, working, settled []mobileThread
 	for _, row := range rows {
 		switch {
+		case filtering:
+			completed = append(completed, row)
 		case row.thread.Status == proto.ThreadRunning:
 			working = append(working, row)
 		case row.thread.Settled:
@@ -197,8 +202,14 @@ func (s *Session) mobileThreadsPage(c *ui.Context) {
 			completed = append(completed, row)
 		}
 	}
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).Padding(6, 0, 100, 0).Children(func() {
+	bottom := float32(84)
+	scroll := &s.mobileInboxScroll
+	if s.mobileThreadSearch {
+		bottom = 12
+		scroll = &s.mobileResultsScroll
+	}
+	ui.Scroll(c.Key("mobile-inbox")).TrackScroll(scroll).Fill().Children(func() {
+		ui.Column(c).Padding(6, 0, bottom, 0).Children(func() {
 			if len(completed) > 0 {
 				ui.Column(c).Children(func() {
 					for _, row := range completed {
@@ -235,16 +246,21 @@ func (s *Session) mobileThreadsPage(c *ui.Context) {
 				}
 			}
 			if len(rows) == 0 {
-				message := i18n.T("Start a thread in one of your projects, or add a project.")
-				if s.sidebarQuery != "" {
-					message = i18n.T("No threads match your search.")
+				if s.mobileThreadSearch {
+					ui.Column(c).AlignItems(ui.Center).Padding(18).Gap(10).Children(func() {
+						faint(c, i18n.T("No threads match your search."), 14)
+						if filtering {
+							ui.Button(c, i18n.T("Search messages")).MinHeight(44).OnClick(func() { s.setMobileMessageSearch(true) })
+						}
+					})
+					return
 				}
 				ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 32).Gap(10).Children(func() {
 					ui.Box(c).Size(52, 52).Center().Radius(16).Background(t.Surface).Children(func() {
 						ui.Icon(c, lucide.MessageSquare()).FontSize(26).TextColor(t.TextMuted)
 					})
 					ui.Text(c, i18n.T("Your conversations")).FontSize(18).FontWeight(600).TextColor(t.Text).TextAlign(ui.Center)
-					ui.Text(c, message).FontSize(13.5).FixedLineHeight(19).TextColor(t.TextMuted).
+					ui.Text(c, i18n.T("Start a thread in one of your projects, or add a project.")).FontSize(13.5).FixedLineHeight(19).TextColor(t.TextMuted).
 						TextAlign(ui.Center).MaxWidth(280)
 					ui.Button(c, "").Label(i18n.T("Projects")).MinHeight(controlMinHeight(c)).Children(func() {
 						ui.Icon(c, lucide.FolderOpen()).FontSize(15)
@@ -279,7 +295,12 @@ func (s *Session) mobileThreadRow(c *ui.Context, row mobileThread) {
 			ui.Text(c, projectInitials(row.project.Name)).FontSize(11).Bold().TextColor(tint)
 		})
 		ui.Column(c).Gap(6).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, title).FontSize(16).FontWeight(500).TextColor(titleColor).SingleLine()
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+				if session.threadUnread(thread) {
+					ui.Box(c).Size(8, 8).Radius(4).Background(t.Accent).Label(i18n.T("Unread")).Shrink(0)
+				}
+				ui.Text(c, title).FontSize(16).FontWeight(500).TextColor(titleColor).SingleLine().Grow(1).MinWidth(0)
+			})
 			subtitle := session.envName()
 			if name := strings.TrimSpace(row.project.Name); name != "" {
 				subtitle = name + " · " + subtitle
@@ -287,12 +308,12 @@ func (s *Session) mobileThreadRow(c *ui.Context, row mobileThread) {
 			if !session.settingsConnectionReady() {
 				subtitle += " · " + session.connectionLabel()
 			}
-			if session.draftFor(thread.ID) != "" {
-				subtitle += i18n.T(" · Draft")
-			}
 			ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+				if session.draftFor(thread.ID) != "" || len(session.attachmentDrafts[thread.ID]) > 0 {
+					text(c, i18n.T("Draft"), 12, t.Accent, 600).Shrink(0)
+				}
 				ui.Icon(c, lucide.Laptop()).FontSize(13).TextColor(t.TextMuted)
-				ui.Text(c, subtitle).FontSize(12).TextColor(t.TextMuted).SingleLine().MinWidth(0)
+				ui.Text(c, subtitle).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
 			})
 		})
 		ui.Column(c).AlignItems(ui.End).Gap(8).Children(func() {
@@ -310,7 +331,14 @@ func (s *Session) mobileThreadRow(c *ui.Context, row mobileThread) {
 		})
 	})
 	if row_.Clicked() {
-		session.inEnvironment(func() { session.selectThread(thread.ID) })()
+		if session != s {
+			session.closeMobileThreadSearch()
+			session.mobilePage = "threads"
+			session.mobileThreadSearch, session.mobileQuery = s.mobileThreadSearch, s.mobileQuery
+			session.mobileInboxScroll.Y, session.mobileResultsScroll.Y = s.mobileInboxScroll.Y, s.mobileResultsScroll.Y
+			s.closeMobileThreadSearch()
+		}
+		s.selectSidebarThread(session.threadKey(thread.ID))
 	}
 	row_.ContextMenu(func(m *ui.Menu) {
 		session.threadMenu(m, thread)
@@ -341,15 +369,10 @@ func projectInitials(name string) string {
 
 // mobileComposeButton is the new-thread button of the phone's home.
 func (s *Session) mobileComposeButton(c *ui.Context) {
-	if s.mobilePage != "threads" {
-		return
-	}
-	ui.Row(c).Height(72).AlignItems(ui.Center).Justify(ui.End).Padding(0, 16, 0, 0).Children(func() {
-		ui.PrimaryButton(c, "").Label(i18n.T("New thread")).Size(56, 56).Radius(18).
-			Children(func() {
-				ui.Icon(c, lucide.SquarePen()).FontSize(26)
-			}).OnClick(s.openNewThread)
-	})
+	ui.PrimaryButton(c, "").Label(i18n.T("New thread")).Size(56, 56).Radius(18).
+		Absolute().Right(16).Bottom(12).Shadow(0, 3, 8, 0, ui.RGBA(0, 0, 0, 0.14)).Children(func() {
+		ui.Icon(c, lucide.SquarePen()).FontSize(26)
+	}).OnClick(s.openNewThread)
 }
 
 // mobileBottomNavigation is the phone's bar of tabs: the icon above its

@@ -103,3 +103,87 @@ func TestThreadDetailIgnoresOlderRequests(t *testing.T) {
 		t.Fatal("an older detail request replaced the latest response")
 	}
 }
+
+// Return posted callbacks to the test so it can deliver responses out of order.
+func captureFileResponses(t *testing.T, s *Session) func() func() {
+	t.Helper()
+	callbacks := make(chan func(), 2)
+	s.post = func(fn func()) { callbacks <- fn }
+	return func() func() {
+		t.Helper()
+		select {
+		case fn := <-callbacks:
+			return fn
+		case <-time.After(5 * time.Second):
+			t.Fatal("file request did not finish")
+			return nil
+		}
+	}
+}
+
+func TestFileTabReopenIgnoresOldResponse(t *testing.T) {
+	var requests atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		text := "current"
+		if requests.Add(1) == 1 {
+			text = "old"
+		}
+		_ = json.NewEncoder(w).Encode(proto.WorkspaceFile{Path: r.URL.Query().Get("path"), Content: text})
+	}))
+	t.Cleanup(ts.Close)
+	mgr := newManagerForTest(&testPost{}, memoryStorage(nil))
+	s := mgr.newSession(client.EnvironmentProfile{})
+	t.Cleanup(s.disposeEnvironmentSession)
+	s.cli, s.selected = client.New(ts.URL, ""), "first"
+	next := captureFileResponses(t, s)
+	s.openFileTab("main.go")
+	old := next()
+	s.closeSurface(s.surface)
+	s.openFileTab("main.go")
+	current := next()
+	s.openFileTab("other.go")
+	other := next()
+	other()
+	current()
+	old()
+	if s.surface != "file:other.go" || s.fileTabs["file:main.go"].file.Content != "current" || s.fileTabs[s.surface].busy {
+		t.Fatalf("a late file response changed the active tab or replaced newer content: %v", s.tabs)
+	}
+}
+
+func TestFileIndexIgnoresPreviousVisit(t *testing.T) {
+	var requests atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("recursive") != "1" {
+			http.NotFound(w, r)
+			return
+		}
+		file := "current.go"
+		if requests.Add(1) == 1 {
+			file = "old.go"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"entries": []proto.WorkspaceEntry{{Path: file}}})
+	}))
+	t.Cleanup(ts.Close)
+	mgr := newManagerForTest(&testPost{}, memoryStorage(nil))
+	s := mgr.newSession(client.EnvironmentProfile{})
+	t.Cleanup(s.disposeEnvironmentSession)
+	s.cli, s.selected = client.New(ts.URL, ""), "first"
+	// Hold the first response in the UI queue until a second visit to the
+	// same thread. Matching the thread ID alone would accept both responses.
+	next := captureFileResponses(t, s)
+	s.openFilePicker()
+	old := next()
+	s.selectThread("")
+	if s.showPalette || s.fileIndexBusy {
+		t.Fatal("leaving the thread kept its file search active")
+	}
+	s.selected = "first"
+	s.openFilePicker()
+	current := next()
+	current()
+	old()
+	if rows := s.paletteItems(); len(rows) != 1 || rows[0].label != "current.go" {
+		t.Fatalf("stale file index replaced the new checkout: %v", rows)
+	}
+}

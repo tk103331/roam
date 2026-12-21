@@ -196,6 +196,9 @@ type paletteItem struct {
 // paletteItems lists what the palette shows: the client's actions, then
 // every environment's threads, then the messages the search found.
 func (s *Session) paletteItems() []paletteItem {
+	if s.filePicker != nil {
+		return s.filePickerItems()
+	}
 	items := []paletteItem{
 		{id: "new-thread", group: i18n.T("Actions"), label: i18n.T("New thread"), icon: lucide.MessageSquarePlus()},
 		{id: "new-project", group: i18n.T("Actions"), label: i18n.T("New project"), icon: lucide.FolderPlus()},
@@ -203,9 +206,20 @@ func (s *Session) paletteItems() []paletteItem {
 		{id: "toggle-archived", group: i18n.T("View"), label: s.archivedLabel(), icon: lucide.Archive()},
 		{id: "toggle-sidebar", group: i18n.T("View"), label: i18n.T("Toggle sidebar"), icon: lucide.PanelLeft()},
 	}
+	var tools []paletteItem
+	if !s.narrow {
+		items = append(items, paletteItem{id: "toggle-panel", group: i18n.T("View"), label: i18n.T("Toggle right panel"), icon: lucide.PanelRight()})
+		if s.selected != "" && !s.showNewThread {
+			items = append(items, paletteItem{id: "find-thread", group: i18n.T("Actions"), label: i18n.T("Find in thread"), icon: lucide.Search()})
+			items = append(items, paletteItem{id: "quick-open", group: i18n.T("Actions"), label: i18n.T("Quick open file"), description: "⌘P", icon: lucide.FileText()})
+			for _, shortcut := range desktopSurfaceShortcuts {
+				tools = append(tools, paletteItem{id: "surface:" + shortcut.name, group: i18n.T("Surfaces"), label: s.surfaceTitle(shortcut.name), icon: s.surfaceIcon(shortcut.name)})
+			}
+		}
+	}
 	showArchived := s.showArchived
 	sessions := []*Session{s}
-	if s.manager != nil {
+	if s.manager != nil && len(s.manager.profiles) > 0 {
 		sessions = nil
 		for _, p := range s.manager.profiles {
 			if session := s.manager.sessions[p.ID]; session != nil {
@@ -229,7 +243,20 @@ func (s *Session) paletteItems() []paletteItem {
 			})
 		}
 	}
-	for _, hit := range s.searchHits {
+	query := strings.ToLower(strings.TrimSpace(s.paletteQuery))
+	items = append(items, tools...)
+	if query != "" {
+		filtered := items[:0]
+		for _, item := range items {
+			if strings.Contains(strings.ToLower(item.label+" "+item.description), query) {
+				filtered = append(filtered, item)
+			}
+		}
+		items = filtered
+	}
+	// The server matched the original content, which can include newlines
+	// and spaces that have been folded in the displayed snippet.
+	for _, hit := range s.paletteSearch.hits {
 		items = append(items, paletteItem{
 			id: "message:" + hit.ThreadID + ":" + hit.MessageID, group: i18n.T("Messages"),
 			label: hit.Snippet, description: hit.ProjectName + " · " + hit.ThreadTitle,
@@ -242,59 +269,117 @@ func (s *Session) paletteItems() []paletteItem {
 // paletteDialog searches the environment's threads, messages and
 // actions, with the arrows and Enter choosing from the list.
 func paletteDialog(c *ui.Context, s *Session) {
+	wasOpen := s.showPalette
 	modal(c, &s.showPalette, func() {
 		t := c.Theme()
-		query := strings.ToLower(strings.TrimSpace(s.paletteQuery))
-		var items []paletteItem
-		for _, item := range s.paletteItems() {
-			if query == "" || strings.Contains(strings.ToLower(item.label+" "+item.description), query) {
-				items = append(items, item)
-			}
-		}
 		dialogPanel(c, 720).Children(func() {
-			field := ui.SearchField(c, &s.paletteQuery).Label(i18n.T("Search commands")).
-				Placeholder(i18n.T("Search threads, messages and actions…")).AutoFocus()
+			files := s.filePicker != nil
+			key, label, hint := "palette-search", i18n.T("Search commands"), i18n.T("Search threads, messages and actions…")
+			if files {
+				key, label, hint = "file-search", i18n.T("Quick open file"), i18n.T("File name or path, e.g. main.go:42:5")
+			}
+			field := ui.SearchField(c.Key(key), &s.paletteQuery).Label(label).Placeholder(hint).AutoFocus()
 			if field.Changed() {
-				s.searchMessages(s.paletteQuery)
+				s.paletteRow = -1
+				if !files {
+					s.searchMessages(&s.paletteSearch, s.paletteQuery)
+				}
 			}
-			if s.searchErr != "" {
-				errorNote(c, s.searchErr)
+			items := s.paletteItems()
+			busy, problem := s.paletteSearch.busy, s.paletteSearch.err
+			loading, empty := i18n.T("Searching messages…"), i18n.T("No threads, messages or commands match.")
+			if files {
+				busy, problem = s.fileIndexBusy, s.fileIndexErr
+				loading, empty = i18n.T("Searching files…"), i18n.T("No files match your search.")
 			}
-			if len(items) == 0 {
+			if problem != "" {
+				errorNote(c, problem)
+			}
+			if len(items) == 0 && !busy && problem == "" {
 				ui.Column(c).Padding(16).Children(func() {
-					faint(c, i18n.T("No threads, messages or commands match."), 12)
+					faint(c, empty, 12)
 				})
-			} else {
+			} else if len(items) > 0 {
 				s.paletteRow = min(s.paletteRow, len(items)-1)
 				s.paletteList.Key = func(i int) any { return items[i].id }
 				s.paletteList.Selected = &s.paletteRow
 				s.paletteList.Label = func(i int) string { return items[i].label }
+				switch {
+				case s.paletteRow < 0:
+					s.paletteList.Choose(0)
+					s.paletteList.ScrollTo(0, ui.Start)
+				case field.Shortcut(0, ui.KeyDown):
+					s.paletteList.Choose((s.paletteRow + 1) % len(items))
+					s.paletteList.ScrollIntoView(s.paletteRow)
+				case field.Shortcut(0, ui.KeyUp):
+					s.paletteList.Choose((s.paletteRow + len(items) - 1) % len(items))
+					s.paletteList.ScrollIntoView(s.paletteRow)
+				}
+				_, height := c.Size()
+				listHeight := min(float32(420), max(100, height-184))
+				if files {
+					listHeight = min(listHeight, float32(len(items))*34)
+				}
 				list := ui.List(c, &s.paletteList, len(items), func(i int) {
 					item := items[i]
-					row := ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(6, 8).Radius(6).FillWidth().Children(func() {
-						ui.Icon(c, item.icon).FontSize(14).TextColor(t.TextMuted)
-						ui.Text(c, item.label).FontSize(12.5).TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+					fg, secondary := t.Text, t.TextMuted
+					if i == s.paletteRow {
+						fg, secondary = t.AccentText, t.AccentText
+					}
+					row := ui.Row(c).AlignItems(ui.Center).Gap(9).Padding(8, 10).Radius(7).FillWidth().Children(func() {
+						ui.Icon(c, item.icon).FontSize(15).TextColor(secondary)
+						ui.Text(c, item.label).FontSize(13).TextColor(fg).SingleLine().Grow(1).MinWidth(0).Tooltip(item.label)
 						if item.description != "" {
-							ui.Text(c, item.description).FontSize(11).TextColor(t.TextMuted).
-								SingleLine().MinWidth(0).MaxWidthPercent(45)
+							ui.Text(c, item.description).FontSize(11.5).TextColor(secondary).
+								SingleLine().MinWidth(0).MaxWidthPercent(45).Tooltip(item.description)
 						}
-						faint(c, item.group, 9.5)
+						text(c, item.group, 11, secondary).SingleLine()
 					})
 					if row.RowClicked() {
 						s.runCommand(item.id)
 					}
-				}).Height(420).FillWidth().Gap(1)
-				if list.Submitted() {
-					s.runCommand(items[s.paletteRow].id)
+				}).Height(listHeight).FillWidth().Gap(1)
+				if (field.Submitted() || list.Submitted()) && s.paletteRow >= 0 && s.paletteRow < len(items) {
+					id := items[s.paletteRow].id
+					if files && c.Modifiers()&ui.Shift != 0 {
+						s.closePalette()
+						s.mentionFile(strings.TrimPrefix(id, "file:"))
+					} else {
+						s.runCommand(id)
+					}
 				}
 			}
-			dialogFooter(c, func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				if busy {
+					ui.Spinner(c).Size(13, 13).Label(loading)
+					faint(c, loading, 12)
+				} else if files && !compact(c) && len(items) > 0 {
+					keycap(c, "↵")
+					faint(c, i18n.T("Open file"), 11.5)
+					keycap(c, "⇧↵")
+					faint(c, i18n.T("Add to draft"), 11.5)
+				} else if !compact(c) && len(items) > 0 {
+					keycap(c, "↑ ↓")
+					faint(c, i18n.T("Move through lists"), 11.5)
+					keycap(c, "↵")
+					faint(c, i18n.T("Open the selected item"), 11.5)
+				}
+				ui.Spacer(c)
+				if files && !busy {
+					if iconBtn(c, lucide.RefreshCw(), i18n.T("Refresh files"), nil).Clicked() {
+						s.resetFileIndex()
+						field.Focus()
+					}
+				}
 				if ui.Button(c, i18n.T("Close")).MinHeight(controlMinHeight(c)).Clicked() {
-					s.showPalette = false
+					s.closePalette()
 				}
 			})
 		})
 	})
+	if wasOpen && !s.showPalette && (s.paletteSearch.busy || s.filePicker != nil) {
+		s.closePalette()
+	}
 }
 
 // branchesDialog lists the thread's branches and switches among them.

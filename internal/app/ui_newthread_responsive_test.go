@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/tk103331/roam/internal/i18n"
 )
 
@@ -66,5 +68,54 @@ func TestUINewThreadResponsiveControls(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMobileNewThreadStarter(t *testing.T) {
+	srv, ts, cfg := startEnv(t)
+	project, err := srv.Service.CreateProject(context.Background(), "A workspace with a long name", gitRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tester, s := startAppAt(t, ts, cfg, 320, 568, nil)
+	tt := ui.NewTester((&clientApp{manager: tester.manager}).root, 320, 568)
+	tester.tt = tt
+	tt.SetPreferences(ui.Preferences{Pointer: ui.PointerCoarse, NoHover: true})
+	tt.SetInsets(24, 0, 20, 0)
+	tester.wait(t, 10*time.Second, func() bool { return s.connected && len(s.projects) == 1 }, "project")
+	s.openNewThreadIn(project.ID)
+	tester.wait(t, 10*time.Second, func() bool { return !s.newThreadBranchesBusy }, "branches")
+	s.newThreadBase = "feature/a-very-long-branch"
+	tester.pump()
+	for _, label := range []string{i18n.T("Project: ") + project.Name, i18n.T("Branch: ") + s.newThreadBase, i18n.T("Explore project"), i18n.T("Plan a feature")} {
+		b, ok := tt.Access(label)
+		if !ok || b.Bounds.H < 44 || b.Bounds.X < 0 || b.Bounds.X+b.Bounds.W > 320 {
+			t.Fatalf("%q is missing or clipped on the small phone: %+v", label, b.Bounds)
+		}
+	}
+	if err := tt.Click(i18n.T("Plan a feature")); err != nil {
+		t.Fatal(err)
+	}
+	tester.pump()
+	if !tt.Focused(i18n.T("New thread message")) || s.threadBusy || len(s.threads) != 0 || !s.showNewThread {
+		t.Fatal("starter should focus the new draft for editing without creating a thread")
+	}
+	tt.SetInsets(24, 0, 270, 0)
+	tester.pump()
+	tt.Type("文档搜索")
+	tester.pump()
+	if s.newThreadPrompt != i18n.T("Help me plan this feature: ")+"文档搜索" || tt.HasText(i18n.T("Explore project")) {
+		t.Fatalf("draft changed as the keyboard opened: %q", s.newThreadPrompt)
+	}
+	for range 5 {
+		tt.Key(ui.Shift, ui.KeyEnter)
+		tt.Type("more details")
+	}
+	tester.pump()
+	for _, label := range []string{"Create thread", "Attach files", "New thread message", "Config"} {
+		b, ok := tt.Access(i18n.T(label))
+		if !ok || b.Bounds.Y < 24 || b.Bounds.Y+b.Bounds.H > 298 {
+			t.Fatalf("%q is under the keyboard: %+v", label, b.Bounds)
+		}
 	}
 }
