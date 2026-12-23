@@ -55,73 +55,96 @@ func keycap(c *ui.Context, label string) ui.Element {
 // thread works with.
 func rightPanel(c *ui.Context, s *Session) {
 	t := c.Theme()
-	left := float32(8)
+	left, right := float32(8), c.TitleBar().Right+8
 	if s.rightExpanded && !s.sidebarOpen {
 		left += c.TitleBar().Left
 	}
 	width, _ := c.Size()
 	_, _, panel := s.desktopPaneWidths(width)
+	// On Windows a narrow tool pane can be almost entirely occupied by
+	// native window buttons. Put the tabs below them in that case.
+	secondRow := !s.rightExpanded && panel-right < 250
+	stripWidth := panel - right - left - 102 // reserve the three panel buttons
+	if secondRow {
+		stripWidth = panel - 16
+	}
+	if len(s.tabs) > 1 {
+		stripWidth -= 34 // tab menu
+	}
 	labelWidth := float32(145)
-	if !s.rightExpanded && len(s.tabs) > 1 {
-		// Reserve the tab strip controls and the selected tab's close button.
-		labelWidth = min(labelWidth, max(36, panel-219-c.TitleBar().Right))
+	if !s.rightExpanded {
+		labelWidth = min(labelWidth, max(36, stripWidth-62))
+	}
+	activeOnly := !s.rightExpanded && (stripWidth < 180 || len(s.fileTabs) > 0 && stripWidth < 260)
+	tabStrip := func() {
+		ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+				tabs := s.tabs
+				if len(tabs) == 0 {
+					text(c, i18n.T("Surfaces"), 13, t.TextMuted, 500).MarginStart(6)
+				}
+				for _, name := range tabs {
+					name := name
+					selected := name == s.surface
+					// Use the tab menu for overflow rather than leaving a
+					// detached close button beside the active document.
+					if !selected && activeOnly {
+						continue
+					}
+					title := s.surfaceTitle(name)
+					tab := ui.Row(c.Key(name)).AlignItems(ui.Center).Gap(0).Padding(0, 3, 0, 0).
+						Radius(7).Shrink(0).Children(func() {
+						b := toolbarButton(c, "").Label(title).Children(func() {
+							color := t.TextMuted
+							if selected {
+								color = t.Text
+							}
+							ui.Icon(c, s.surfaceIcon(name)).FontSize(12).TextColor(color)
+							ui.Text(c, title).FontSize(12).TextColor(color).SingleLine().MaxWidth(labelWidth)
+						})
+						if doc := s.fileTabs[name]; doc != nil {
+							b.Tooltip(doc.file.Path).ContextMenu(s.fileTabMenu(name))
+						}
+						b.OnClick(func() { s.openSurface(name) })
+						iconBtn(c, lucide.X(), i18n.T("Close ")+title, func() {
+							s.closeSurface(name)
+						}).Size(22, 22).MinHeight(0).Radius(5)
+					})
+					if selected {
+						tab.Background(t.Accent.Alpha(0.09))
+						if s.revealTab {
+							tab.ScrollIntoView()
+							s.revealTab = false
+						}
+					}
+				}
+			})
+		})
+		if len(s.tabs) > 1 {
+			iconBtn(c, lucide.ChevronDown(), i18n.T("Open tabs"), nil).PopoverMenuButton(func(m *ui.Menu) {
+				for _, name := range s.tabs {
+					label := s.surfaceTitle(name)
+					if tab := s.fileTabs[name]; tab != nil {
+						label = tab.file.Path
+					}
+					if m.Item(label).Checked(name == s.surface).Chosen() {
+						s.openSurface(name)
+					}
+				}
+			})
+		}
 	}
 	ui.Column(c).Bind(&s.panelHandle).Fill().Background(t.Background).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Height(windowTitleBarHeight(c)).Shrink(0).Gap(4).
-			Padding(6, c.TitleBar().Right+8, 6, left).DragWindow().Children(func() {
+			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).
+			Padding(5, right, 5, left).DragWindow().Children(func() {
 			if s.rightExpanded && !s.sidebarOpen {
 				s.sidebarToggle(c)
 			}
-			ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-					tabs := s.tabs
-					if len(tabs) == 0 {
-						text(c, i18n.T("Surfaces"), 13, t.TextMuted, 500).MarginStart(6)
-					}
-					for _, name := range tabs {
-						name := name
-						selected := name == s.surface
-						title := s.surfaceTitle(name)
-						tab := ui.Row(c.Key(name)).AlignItems(ui.Center).Gap(0).Padding(0, 3, 0, 0).
-							Radius(7).Shrink(0).Children(func() {
-							b := toolbarButton(c, "").Label(title).Children(func() {
-								color := t.TextMuted
-								if selected {
-									color = t.Text
-								}
-								ui.Icon(c, s.surfaceIcon(name)).FontSize(12).TextColor(color)
-								ui.Text(c, title).FontSize(12).TextColor(color).SingleLine().MaxWidth(labelWidth)
-							})
-							if doc := s.fileTabs[name]; doc != nil {
-								b.Tooltip(doc.file.Path).ContextMenu(s.fileTabMenu(name))
-							}
-							b.OnClick(func() { s.openSurface(name) })
-							iconBtn(c, lucide.X(), i18n.T("Close ")+title, func() {
-								s.closeSurface(name)
-							}).Size(22, 22).MinHeight(0).Radius(5)
-						})
-						if selected {
-							tab.Background(t.Surface)
-							if s.revealTab {
-								tab.ScrollIntoView()
-								s.revealTab = false
-							}
-						}
-					}
-				})
-			})
-			if len(s.tabs) > 1 {
-				iconBtn(c, lucide.ChevronDown(), i18n.T("Open tabs"), nil).PopoverMenuButton(func(m *ui.Menu) {
-					for _, name := range s.tabs {
-						label := s.surfaceTitle(name)
-						if tab := s.fileTabs[name]; tab != nil {
-							label = tab.file.Path
-						}
-						if m.Item(label).Checked(name == s.surface).Chosen() {
-							s.openSurface(name)
-						}
-					}
-				})
+			if secondRow {
+				ui.Spacer(c)
+			} else {
+				tabStrip()
 			}
 			iconBtn(c, lucide.Plus(), i18n.T("Add surface"), nil).PopoverMenuButton(func(m *ui.Menu) {
 				for _, shortcut := range desktopSurfaceShortcuts {
@@ -141,6 +164,9 @@ func rightPanel(c *ui.Context, s *Session) {
 			}
 			iconBtn(c, lucide.PanelRight(), i18n.T("Close right panel"), func() { s.setRightOpen(false) }).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyB)
 		})
+		if secondRow && len(s.tabs) > 0 {
+			ui.Row(c).AlignItems(ui.Center).Gap(4).Padding(4, 8).Shrink(0).Children(tabStrip)
+		}
 		ui.Box(c).Grow(1).FillWidth().Clip().Children(func() {
 			s.surfaceView(c)
 		})
@@ -254,6 +280,15 @@ func (s *Session) surfacePicker(c *ui.Context) {
 		ui.Column(c).FillWidth().MinHeight(height-windowTitleBarHeight(c)).Center().Padding(12, 20, 40, 20).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(312).Gap(2).Children(func() {
 				text(c, i18n.T("Open a surface"), 15, t.Text, 600).AlignSelf(ui.Center).Margin(0, 0, 11, 0)
+				if s.selected != "" && !s.showNewThread {
+					label := i18n.T("Quick open file")
+					toolbarButton(c, "").Label(label).FillWidth().MinHeight(36).Gap(9).Padding(6, 10).
+						Border(1, t.Border).Margin(0, 0, 8, 0).KeyShortcuts(ui.Cmd, ui.KeyP).Children(func() {
+						ui.Icon(c, lucide.Search()).FontSize(15)
+						text(c, label, 13, t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+						keycap(c, ui.ShortcutText(ui.Cmd, ui.KeyP))
+					}).OnClick(s.openFilePicker)
+				}
 				for _, shortcut := range desktopSurfaceShortcuts {
 					title := s.surfaceTitle(shortcut.name)
 					toolbarButton(c, "").Label(title).FillWidth().MinHeight(max(34, controlMinHeight(c))).
@@ -429,7 +464,10 @@ func (s *Session) filePreview(c *ui.Context, path string, file proto.WorkspaceFi
 		faint(c, i18n.T("This file is empty."), 12)
 	case view.editor != nil:
 		e := editor.View(c, view.editor).Grow(1).FillWidth().MinHeight(0)
-		if jump.line > 0 && !s.showPalette && !s.composerHandle.Focused(c) && !s.sidebarSearch.Focused(c) {
+		if jump.line > 0 {
+			// A jump is an explicit request to read the file, so keep the
+			// focus here even when a closing quick-open dialog gave it back
+			// to the composer.
 			e.Focus()
 		}
 	default:

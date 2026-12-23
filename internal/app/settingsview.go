@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	appVersion     = "0.1.0"
-	appBuildNumber = "114"
+	appVersion     = "0.2.0"
+	appBuildNumber = "115"
 )
 
 func mygoVersion() string {
@@ -312,29 +312,31 @@ func (s *Session) settingsWorktrees(c *ui.Context) {
 func (s *Session) settingsShortcuts(c *ui.Context) {
 	t := c.Theme()
 	shortcuts := [][2]string{
-		{"⌘K", i18n.T("Search threads and actions")},
-		{"⌘N", i18n.T("New thread")},
-		{"⌘⇧N", i18n.T("New project")},
-		{"⌘,", i18n.T("Settings")},
-		{"⌘B", i18n.T("Toggle sidebar")},
+		{ui.ShortcutText(ui.Cmd, ui.KeyK), i18n.T("Search threads and actions")},
+		{ui.ShortcutText(ui.Cmd, ui.KeyN), i18n.T("New thread")},
+		{ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyN), i18n.T("New project")},
+		{ui.ShortcutText(ui.Cmd, ui.KeyComma), i18n.T("Settings")},
+		{ui.ShortcutText(ui.Cmd, ui.KeyB), i18n.T("Toggle sidebar")},
 		{"↑ / ↓", i18n.T("Move through lists")},
 		{"Return", i18n.T("Open the selected item")},
 		{"Esc", i18n.T("Close a dialog")},
 	}
 	if !compact(c) {
 		shortcuts = append(shortcuts,
-			[2]string{"⌘P", i18n.T("Quick open file")},
-			[2]string{"Ctrl G", i18n.T("Go to line")},
-			[2]string{"⌘⇧F", i18n.T("Search threads")},
-			[2]string{"⌘F", i18n.T("Find in thread")},
-			[2]string{"⌘L", i18n.T("Focus message composer")},
-			[2]string{"⌘G", i18n.T("Next matching message")},
-			[2]string{"⌘⇧G", i18n.T("Previous matching message")},
-			[2]string{"⌘[", i18n.T("Previous thread")},
-			[2]string{"⌘]", i18n.T("Next thread")},
-			[2]string{"Ctrl Tab", i18n.T("Next panel tab")},
-			[2]string{"Ctrl ⇧ Tab", i18n.T("Previous panel tab")},
-			[2]string{"⌘⇧B", i18n.T("Toggle right panel")})
+			[2]string{ui.ShortcutText(ui.Cmd, ui.KeyP), i18n.T("Quick open file")},
+			[2]string{ui.ShortcutText(ui.Ctrl, ui.KeyG), i18n.T("Go to line")},
+			[2]string{ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyF), i18n.T("Search threads")},
+			[2]string{ui.ShortcutText(ui.Cmd, ui.KeyF), i18n.T("Find in thread")},
+			[2]string{ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyJ), i18n.T("Jump to prompt")},
+			[2]string{ui.ShortcutText(ui.Cmd, ui.KeyL), i18n.T("Focus message composer")},
+			[2]string{ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyL), i18n.T("Focus mode")},
+			[2]string{ui.ShortcutText(ui.Cmd, ui.KeyG), i18n.T("Next matching message")},
+			[2]string{ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyG), i18n.T("Previous matching message")},
+			[2]string{ui.ShortcutText(ui.Cmd, ui.KeyBracketLeft), i18n.T("Previous thread")},
+			[2]string{ui.ShortcutText(ui.Cmd, ui.KeyBracketRight), i18n.T("Next thread")},
+			[2]string{ui.ShortcutText(ui.Ctrl, ui.KeyTab), i18n.T("Next panel tab")},
+			[2]string{ui.ShortcutText(ui.Ctrl|ui.Shift, ui.KeyTab), i18n.T("Previous panel tab")},
+			[2]string{ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyB), i18n.T("Toggle right panel")})
 		for _, shortcut := range desktopSurfaceShortcuts {
 			shortcuts = append(shortcuts, [2]string{shortcut.label, s.surfaceTitle(shortcut.name)})
 		}

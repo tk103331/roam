@@ -53,7 +53,7 @@ func permissionConfigChoices() []configChoice {
 		proto.PermissionAuto, proto.PermissionFullAccess}
 	choices := make([]configChoice, 0, len(modes))
 	for _, mode := range modes {
-		choices = append(choices, configChoice{value: string(mode), label: string(mode)})
+		choices = append(choices, configChoice{value: string(mode), label: i18n.T(string(mode))})
 	}
 	return choices
 }

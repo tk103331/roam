@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to release, for example v0.3.0"
+        description: "Existing tag to release, for example v0.1.0"
         required: true
         type: string
 
@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -52,25 +52,16 @@ jobs:
         with:
           packages: "ndk;27.1.12297006"
 
+      - name: Check the tag names this version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: ./scripts/check-release.sh "$TAG"
+
       - name: Test
         run: |
           # Only the UI suite depends on hosted-runner fonts and timing.
           go test $(go list ./... | grep -v '/internal/app$') -count=1 -timeout=20m
           go test ./internal/app -skip '^TestUI' -count=1 -timeout=20m
-
-      - name: Check the tag names this version
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          version="$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' mygo.json)"
-          if [ -z "$version" ]; then
-            echo "::error::mygo.json has no version"
-            exit 1
-          fi
-          if [ "v$version" != "$TAG" ]; then
-            echo "::error::tag $TAG does not match mygo.json v$version"
-            exit 1
-          fi
 
       - name: Build Android, macOS and Windows
         env:
@@ -84,14 +75,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          # Build uploads the native installers and signed update manifests
-          # to a draft of this tag; add the download page's artifacts, then
-          # publish it so installed apps see the update.
+          # Build uploads the native installers, signed update archives and
+          # manifests, and merged SHA256SUMS to a draft of this tag. Add the
+          # download page's packages without dropping the earlier checksums.
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --title "Roam $TAG" --generate-notes
+            gh release create "$TAG" --draft --verify-tag --title "Roam $TAG" --generate-notes
           fi
+          work="$(mktemp -d)"
+          if gh release download "$TAG" --pattern SHA256SUMS --dir "$work"; then
+            cat release/SHA256SUMS "$work/SHA256SUMS" | awk '!seen[$2]++' > "$work/merged"
+            cp "$work/merged" release/SHA256SUMS
+          fi
+          rm -rf "$work"
           gh release upload "$TAG" release/* --clobber
-          gh release edit "$TAG" --title "Roam $TAG" --draft=false --latest
+
+          # Installed apps only see the update once its manifest is present.
+          assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          for target in darwin-arm64 darwin-amd64 windows-amd64 windows-arm64; do
+            if ! printf '%s\n' "$assets" | grep -qx "update-$target.json"; then
+              echo "::error::release $TAG is missing update-$target.json"
+              exit 1
+            fi
+          done
+
+          version="$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' mygo.json)"
+          case "$version" in
+            *-*) gh release edit "$TAG" --title "Roam $TAG" --draft=false --prerelease --latest=false ;;
+            *)   gh release edit "$TAG" --title "Roam $TAG" --draft=false --latest ;;
+          esac
 
       - name: Keep the artifacts on the workflow run
         uses: actions/upload-artifact@v4

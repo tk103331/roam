@@ -82,11 +82,20 @@ Shortcuts (use `Ctrl` outside Apple platforms):
 
 | Shortcut | Action |
 | --- | --- |
-| `⌘K` | Search threads and commands |
+| `⌘K` | Search threads, messages, commands and prompts |
+| `⌘⇧J` | Search your prompts in this thread and jump to a turn |
 | `⌘N` | New thread |
 | `⌘⇧N` | New project |
 | `⌘,` | Settings |
 | `⌘B` | Show or hide the sidebar |
+| `⌘⇧B` | Show or hide the right panel |
+| `⌘⇧L` | Focus on the conversation or restore the previous layout |
+| `⌘L` | Focus the message composer |
+| `⌘F` / `⌘⇧F` | Find in the conversation / search threads |
+| `⌘P` | Open a file by name or location, such as `main.go:42` |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Switch to the next / previous palette category or right panel tab |
+
+Use the sidebar filter to combine a project with a status such as Unread or Drafts. With a project selected, `⌘N` opens a new thread in that project and environment. The Drafts filter also searches unsent text and attachment names.
 
 ## Upgrading to Roam
 
@@ -232,24 +241,39 @@ script or IDE, and `ROAM_CLIENT_DATA` for an isolated client data directory.
 ## Release
 
 1. Set the version where it is written, so that the app, package names, the
-   download page and the update notes agree:
+   download page, the update notes and the release tag agree:
    - `mygo.json` (`version`)
    - `internal/app/settingsview.go` (`appVersion`)
    - `web/index.html` (the artifact links and tag)
    - `CHANGELOG.md` (its `## X.Y.Z` section, which the app also shows)
-2. Commit, tag `vX.Y.Z`, and push the tag.
-3. The [release workflow](.github/workflows/release-mygo.yml) runs on the tag:
-   it tests the merge, checks the tag matches `mygo.json`, builds Android, macOS and Windows
-   with `scripts/release-mygo.sh`, and creates a GitHub Release with the
-   artifacts and `SHA256SUMS` for `Roam-X.Y.Z-*`.
+2. Commit, tag `vX.Y.Z`, and push the tag. To rebuild or publish an existing
+   tag, run the [Release Roam workflow](.github/workflows/release-mygo.yml)
+   manually with that tag. `./scripts/check-release.sh vX.Y.Z` checks the
+   version files before anything is built.
+3. The workflow tests the release, validates every version source, builds
+   Android, macOS and Windows with `scripts/release-mygo.sh`, and publishes a
+   GitHub Release with the `Roam-X.Y.Z-*` artifacts, `SHA256SUMS`, signed update
+   archives and `update-<target>.json`. A version with a `-pre` suffix is
+   published as a prerelease rather than the latest release.
 
 The desktop apps update themselves through MyGo's signed updates: the workflow
 signs each platform's update archive with `MYGO_UPDATER_PRIVATE_KEY` (an Ed25519
-key kept in the repository secrets) and uploads `update-<target>.json` next to
-it. Installed apps check and install updates under Settings → About;
-development builds carry no update feed and update by rebuilding. The private
-key lives only in `~/.config/roam/update-keys/` on the machine that made it and
-in the GitHub secret; never commit it.
+key kept in the repository secrets) and verifies that all desktop update
+manifests are present before publishing. Installed apps check and install
+updates under Settings → About; development builds carry no update feed and
+update by rebuilding. The private key lives only in `~/.config/roam/update-keys/`
+on the machine that made it and in the GitHub secret; never commit it.
+
+MyGo itself is pinned in `go.mod` (currently `v0.11.1`). Dependabot checks
+weekly for new `github.com/egoist/mygo` releases; to update locally:
+
+```sh
+go get github.com/egoist/mygo@latest
+go mod tidy
+go tool mygo version
+go vet ./...
+go test ./...
+```
 
 Build and package locally with:
 
@@ -274,7 +298,7 @@ operator step.
   projects have no diffs.
 - Deleting a project removes its thread records and worktree references, not the
   user's directory.
-- MyGo is still evolving; the client pins one MyGo commit in `go.mod`.
+- MyGo is pinned in `go.mod` (currently `v0.11.1`); update it with the commands above.
 - Speech dictation appears only where the system provides a recognizer
   (macOS/iOS); other platforms have no microphone button.
 - Approvals currently cover Claude Code only; unanswered approvals are denied

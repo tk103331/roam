@@ -1197,6 +1197,8 @@ func (s *Session) openNewThreadIn(projectID string) {
 
 func (s *Session) openNewThread() {
 	s.rightExpanded = false
+	s.focusMode = false
+	s.focusNewThread = !s.narrow
 	if s.mobileThreadSearch {
 		s.closeMobileThreadSearch()
 	}
@@ -1237,6 +1239,7 @@ func (s *Session) prepareNewThread() {
 
 // setSidebarOpen shows or hides the sidebar, and remembers it.
 func (s *Session) setSidebarOpen(open bool) {
+	s.focusMode = false
 	s.sidebarOpen = open
 	_ = s.store.SetItem("sidebarOpen", strconv.FormatBool(open))
 }
@@ -1251,6 +1254,7 @@ func (s *Session) setSidebarWidth(w float32) {
 func (s *Session) openPalette() {
 	s.connErr = ""
 	s.filePicker = nil
+	s.paletteScope = ""
 	s.paletteQuery = ""
 	s.paletteRow = -1
 	s.paletteSearch.reset()
@@ -1259,8 +1263,23 @@ func (s *Session) openPalette() {
 
 func (s *Session) closePalette() {
 	s.filePicker = nil
+	s.paletteScope = ""
 	s.paletteSearch.reset()
 	s.showPalette = false
+}
+
+func (s *Session) openPrompts() {
+	s.openPalette()
+	s.paletteScope = "Prompts"
+}
+
+func (s *Session) updatePaletteSearch() {
+	s.paletteRow = -1
+	if s.filePicker == nil && (s.paletteScope == "" || s.paletteScope == "Messages") {
+		s.searchMessages(&s.paletteSearch, s.paletteQuery)
+	} else {
+		s.paletteSearch.reset()
+	}
 }
 
 // The palette and phone inbox can have independent queries, including
@@ -1326,7 +1345,7 @@ func (s *Session) runCommand(id string) {
 	s.closePalette()
 	switch {
 	case id == "new-thread":
-		s.openNewThread()
+		s.newSidebarThread()
 	case id == "new-project":
 		s.openNewProject()
 	case id == "settings":
@@ -1334,13 +1353,21 @@ func (s *Session) runCommand(id string) {
 	case id == "toggle-archived":
 		s.toggleShowArchived()
 	case id == "toggle-sidebar":
-		s.setSidebarOpen(!s.sidebarOpen)
+		s.setSidebarOpen(!s.sidebarVisible())
 	case id == "toggle-panel":
-		s.setRightOpen(!s.rightOpen)
+		s.setRightOpen(!s.panelVisible())
+	case id == "focus-mode":
+		s.toggleFocusMode()
 	case id == "find-thread":
 		s.openThreadFind()
 	case id == "quick-open":
 		s.openFilePicker()
+	case id == "jump-prompt":
+		s.openPrompts()
+	case strings.HasPrefix(id, "prompt:"):
+		s.rightExpanded = false
+		s.find = threadFind{}
+		s.promptTarget = strings.TrimPrefix(id, "prompt:")
 	case strings.HasPrefix(id, "file:"):
 		s.openFileAt(strings.TrimPrefix(id, "file:"), position)
 	case strings.HasPrefix(id, "surface:"):

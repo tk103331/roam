@@ -179,6 +179,7 @@ func (m *Manager) activate(id string) {
 	if m.active != nil {
 		m.active.persistView()
 		next.sidebarQuery = m.active.sidebarQuery
+		next.sidebarFilter = m.active.sidebarFilter
 		next.showArchived = m.active.showArchived
 		next.sidebarOpen = m.active.sidebarOpen
 		next.sidebarWidth = m.active.sidebarWidth

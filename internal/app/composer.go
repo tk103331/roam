@@ -97,8 +97,6 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 		}
 		if spec.ControlsMinWidth > 0 {
 			separateControls = contentWidth < spec.ControlsMinWidth
-		} else {
-			separateControls = s.middleRoom(c) < 440
 		}
 	}
 	padV, padH, gap := float32(10), float32(12), float32(8)
@@ -140,6 +138,15 @@ func (s *Session) composerCard(c *ui.Context, spec composerSpec) ui.Element {
 			BorderWidth(0).Background(ui.Color{}).FocusRing(false).Padding(5, 2)
 		if spec.Draft == &s.draft {
 			field.Bind(&s.composerHandle)
+			// Changing the split hierarchy gives MyGo a new text area. Keep
+			// both ends of a selection when the keyboard toggles a pane.
+			if s.resumeDraft {
+				field.Focus().SetTextSelection(s.draftSelection[0], s.draftSelection[1])
+				s.resumeDraft = false
+			}
+			if field.Focused() {
+				s.draftSelection[0], s.draftSelection[1] = field.TextSelection()
+			}
 			if s.focusDraftEnd {
 				spec.FocusEnd = true
 				s.focusDraftEnd = false
@@ -413,18 +420,26 @@ func (s *Session) threadControls(c *ui.Context) {
 	}
 	t := c.Theme()
 	modelLabel := s.modelDisplayName(thread.Provider, thread.Model)
-	ui.Row(c).FillWidth().MinWidth(0).Wrap().Justify(ui.End).AlignItems(ui.Center).Gap(2).Children(func() {
-		modelButton := toolbarButton(c, "").Label(i18n.T("Choose model: ") + modelLabel).MaxWidthPercent(100).MinWidth(0).Children(func() {
-			ui.Icon(c, lucide.Cpu()).FontSize(13)
+	room := s.middleRoom(c)
+	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(2).Children(func() {
+		modelButton := toolbarButton(c, "").Label(i18n.T("Choose model: ") + modelLabel).MinWidth(0).Children(func() {
+			if room >= 360 {
+				ui.Icon(c, lucide.Cpu()).FontSize(13)
+			}
 			ui.Text(c, shortModel(modelLabel)).FontSize(12.5).FontWeight(500).TextColor(t.Text).SingleLine().MinWidth(0).MaxWidth(150)
-			ui.Icon(c, lucide.ChevronDown()).FontSize(10)
+			ui.Icon(c, lucide.ChevronDown()).FontSize(10).Shrink(0)
 		}).Tooltip(modelLabel)
 		s.modelPicker(c, modelButton, thread.Provider, thread.Model, s.setThreadModel)
+		if room < 400 {
+			config := iconBtnSel(c, lucide.SlidersHorizontal(), i18n.T("Config"), thread.Plan, nil).Shrink(0)
+			configMenu(c, config, s.threadConfigOptions(thread))
+			return
+		}
 		s.configOptions(c, s.threadConfigOptions(thread))
 		// The token reading is the first thing to give up when the row is
 		// tight, so the model and config pills keep their place on one
 		// line instead of wrapping.
-		if s.middleRoom(c) >= 760 {
+		if room >= 760 {
 			if used, limit := contextUsage(thread.Model, s.detail.Runs, s.allModels()); used > 0 {
 				remaining := limit - used
 				if remaining < 0 {
@@ -434,7 +449,8 @@ func (s *Session) threadControls(c *ui.Context) {
 				if used*10 >= limit*9 {
 					color = t.Danger
 				}
-				ui.Text(c, humanTokens(remaining)+i18n.T(" left")).FontSize(10).TextColor(color).SingleLine()
+				ui.Spacer(c)
+				ui.Text(c, humanTokens(remaining)+i18n.T(" left")).FontSize(11).TextColor(color).SingleLine().Shrink(0)
 			}
 		}
 	})

@@ -19,7 +19,12 @@ const (
 func (s *Session) workspaceCardFits(c *ui.Context) bool {
 	width, height := c.Size()
 	_, room, _ := s.desktopPaneWidths(width)
-	return room >= 800 && height >= 480 && !s.showNewThread && s.selected != "" && s.detail.Thread.ID == s.selected
+	return !s.focusMode && room >= 800 && height >= 480 && !s.showNewThread && s.selected != "" && s.detail.Thread.ID == s.selected
+}
+
+func (s *Session) toggleWorkspaceCard() {
+	s.workspaceHidden = !s.workspaceHidden
+	_ = s.store.SetItem("workspaceHidden", strconv.FormatBool(s.workspaceHidden))
 }
 
 func (s *Session) workspaceCardVisible(c *ui.Context) bool {

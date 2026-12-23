@@ -27,21 +27,146 @@ type inboxProject struct {
 	project proto.Project
 }
 
+// Project IDs are local to an environment, even for checkouts with the same name.
+type inboxFilter struct {
+	status, env, project string
+}
+
+func (s *Session) inboxSessions() []*Session {
+	if s.manager == nil || len(s.manager.profiles) == 0 {
+		return []*Session{s}
+	}
+	var sessions []*Session
+	for _, p := range s.manager.profiles {
+		if session := s.manager.sessions[p.ID]; session != nil {
+			sessions = append(sessions, session)
+		}
+	}
+	return sessions
+}
+
+func (s *Session) filteredProject() (*Session, proto.Project) {
+	f := s.sidebarFilter
+	if f.project != "" {
+		for _, owner := range s.inboxSessions() {
+			if owner.profile.ID == f.env {
+				if project, ok := owner.projectByID(f.project); ok {
+					return owner, project
+				}
+			}
+		}
+	}
+	return nil, proto.Project{}
+}
+
+func (s *Session) filterInbox(f inboxFilter) {
+	s.sidebarFilter, s.sidebarMatch = f, ""
+	s.sidebarList.ScrollTo(0, ui.Start)
+}
+
+func (s *Session) showProjectThreads(owner *Session, projectID string) {
+	s.setSidebarOpen(true)
+	s.sidebarQuery = ""
+	s.filterInbox(inboxFilter{env: owner.profile.ID, project: projectID})
+}
+
+func (s *Session) newSidebarThread() {
+	if !s.narrow {
+		if owner, project := s.filteredProject(); owner != nil {
+			s.selectSidebarThread(owner.sidebarID("project:" + project.ID))
+			return
+		}
+	}
+	s.openNewThread()
+}
+
+func (s *Session) inboxFilterMenu(m *ui.Menu) {
+	f := s.sidebarFilter
+	if m.Item(i18n.T("All threads")).Checked(f == (inboxFilter{})).Chosen() {
+		s.filterInbox(inboxFilter{})
+	}
+	for _, status := range []string{"Pinned", "Unread", "Working", "Drafts", "Settled"} {
+		if m.Item(i18n.T(status)).Checked(f.status == status).Chosen() {
+			if f.status == status {
+				f.status = ""
+			} else {
+				f.status = status
+			}
+			s.filterInbox(f)
+		}
+	}
+	m.Separator()
+	m.Submenu(i18n.T("Projects"), func(menu *ui.Menu) {
+		if menu.Item(i18n.T("All projects")).Checked(f.project == "").Chosen() {
+			f.env, f.project = "", ""
+			s.filterInbox(f)
+		}
+		sessions := s.inboxSessions()
+		for _, owner := range sessions {
+			for _, project := range owner.projects {
+				label := project.Name
+				if len(sessions) > 1 {
+					label += " · " + owner.envName()
+				}
+				if menu.Item(label).Checked(f.env == owner.profile.ID && f.project == project.ID).Chosen() {
+					f.env, f.project = owner.profile.ID, project.ID
+					s.filterInbox(f)
+				}
+			}
+		}
+	})
+}
+
+func (f inboxFilter) matches(owner *Session, thread proto.Thread) bool {
+	if f.project != "" && (f.env != owner.profile.ID || f.project != thread.ProjectID) {
+		return false
+	}
+	switch f.status {
+	case "Working":
+		return thread.Status == proto.ThreadRunning
+	case "Settled":
+		return thread.Settled && thread.Status != proto.ThreadRunning
+	case "Pinned":
+		return owner.threadPinned(thread.ID)
+	case "Unread":
+		return owner.threadUnread(thread)
+	case "Drafts":
+		if thread.ID == owner.selected {
+			return strings.TrimSpace(owner.draft) != "" || len(owner.attachments) > 0
+		}
+		return strings.TrimSpace(owner.drafts[thread.ID]) != "" || len(owner.attachmentDrafts[thread.ID]) > 0
+	}
+	return true
+}
+
 // sidebar is the client's left pane: the search field, one inbox of
 // every environment's threads grouped by state, its projects, and the
 // footer's actions.
 func sidebar(c *ui.Context, s *Session) {
 	t := c.Theme()
+	owner, project := s.filteredProject()
+	if owner == nil && s.sidebarFilter.project != "" {
+		s.filterInbox(inboxFilter{status: s.sidebarFilter.status})
+	}
+	filtered := s.sidebarFilter != (inboxFilter{})
 	ui.Column(c).Fill().Background(t.Surface).Children(func() {
 		ui.Row(c).Height(windowTitleBarHeight(c)).Shrink(0).AlignItems(ui.Center).
 			Padding(6, 12, 6, c.TitleBar().Left+12).DragWindow().Children(func() {
-			brandWordmark(c, 16)
+			width, _ := c.Size()
+			shown, _, _ := s.desktopPaneWidths(width)
+			if shown-c.TitleBar().Left < 160 {
+				ui.Image(c, roamMark).Size(18, 18)
+			} else {
+				brandWordmark(c, 16)
+			}
 			ui.Spacer(c)
+			iconBtnSel(c, lucide.ListFilter(), i18n.T("Filter threads"), filtered, nil).Shrink(0).PopoverMenuButton(s.inboxFilterMenu)
 			s.sidebarToggle(c)
 		})
 		var search ui.Element
-		ui.Row(c).AlignItems(ui.Center).Gap(2).Padding(4, 8, 6, 8).Children(func() {
-			box := ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(5).Padding(0, 6).Radius(7)
+		ui.Row(c).AlignItems(ui.Center).Gap(3).Padding(4, 8, 6, 10).Children(func() {
+			box := ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(5).Padding(0, 8).Radius(8).
+				Background(t.Background).Border(1, t.Border)
 			box.Children(func() {
 				ui.Icon(c, lucide.Search()).FontSize(14).TextColor(t.TextMuted)
 				search = ui.TextInputBase(c, &s.sidebarQuery).Label(i18n.T("Search threads")).
@@ -53,15 +178,39 @@ func sidebar(c *ui.Context, s *Session) {
 					}).Size(20, 20).MinHeight(0).KeepFocus()
 				}
 				if search.Shortcut(0, ui.KeyEscape) {
-					s.sidebarQuery = ""
+					if s.sidebarQuery != "" {
+						s.sidebarQuery = ""
+					} else {
+						s.filterInbox(inboxFilter{})
+					}
 				}
 			})
-			if search.Focused() || box.Hovered() {
-				box.Background(t.Background)
+			if search.Focused() {
+				box.BorderColor(t.Accent)
+			} else if box.Hovered() {
+				box.BorderColor(t.TextMuted)
 			}
 			iconBtn(c, lucide.FolderPlus(), i18n.T("New project"), s.openNewProject).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyN)
-			iconBtn(c, lucide.SquarePen(), i18n.T("New thread"), s.openNewThread).KeyShortcuts(ui.Cmd, ui.KeyN)
+			iconBtnSel(c, lucide.SquarePen(), i18n.T("New thread"), s.showNewThread, s.newSidebarThread).KeyShortcuts(ui.Cmd, ui.KeyN)
 		})
+		if filtered {
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(3, 6, 3, 8).Margin(0, 10, 4, 10).Radius(7).
+				Background(t.Accent.Alpha(0.08)).Children(func() {
+				label := ""
+				if owner != nil {
+					projectTile(c, project.Name, 15)
+					label = project.Name
+					if len(s.inboxSessions()) > 1 {
+						label += " · " + owner.envName()
+					}
+				}
+				if status := s.sidebarFilter.status; status != "" {
+					text(c, i18n.T(status), 12, t.Text, 600).Shrink(0)
+				}
+				text(c, label, 12, t.Text, 500).SingleLine().Grow(1).MinWidth(0).Tooltip(label)
+				iconBtn(c, lucide.X(), i18n.T("Clear filters"), func() { s.filterInbox(inboxFilter{}) }).Size(23, 23).MinHeight(0).Shrink(0)
+			})
+		}
 		ui.Box(c).Grow(1).FillWidth().ClipY().Children(func() {
 			s.sidebarInbox(c, search)
 		})
@@ -71,50 +220,46 @@ func sidebar(c *ui.Context, s *Session) {
 
 func (s *Session) sidebarToggle(c *ui.Context) {
 	iconBtn(c, lucide.PanelLeft(), i18n.T("Toggle sidebar"), func() {
-		s.setSidebarOpen(!s.sidebarOpen)
+		s.setSidebarOpen(!s.sidebarVisible())
 	}).Shrink(0).KeyShortcuts(ui.Cmd, ui.KeyB)
 }
 
-// sidebarInbox is the thread list itself, grouped the way the old client
-// grouped it: recent first, then Working, then Settled, then Projects.
+// Keep pinned and running work above the ordinary inbox. Searches and
+// explicit filters flatten the list so a collapsed section cannot hide a hit.
 func (s *Session) sidebarInbox(c *ui.Context, search ui.Element) {
 	t := c.Theme()
 	query := strings.ToLower(strings.TrimSpace(s.sidebarQuery))
 	showArchived := s.showArchived
-	sessions := []*Session{s}
-	if s.manager != nil && len(s.manager.profiles) > 0 {
-		sessions = nil
-		for _, p := range s.manager.profiles {
-			if session := s.manager.sessions[p.ID]; session != nil {
-				sessions = append(sessions, session)
-			}
-		}
-	}
-
-	var recent, working, settled []inboxThread
+	flat := query != "" || s.sidebarFilter != (inboxFilter{})
+	var recent, pinned, working, settled []inboxThread
 	var projects []inboxProject
-	for _, session := range sessions {
+	for _, session := range s.inboxSessions() {
 		envMatch := query != "" && strings.Contains(strings.ToLower(session.envName()), query)
 		projectNames := make(map[string]string)
 		for _, project := range session.projects {
 			projectNames[project.ID] = project.Name
-			projects = append(projects, inboxProject{owner: session, project: project})
+			if !flat {
+				projects = append(projects, inboxProject{owner: session, project: project})
+			}
 		}
 		for _, thread := range session.threads {
-			if !showArchived && thread.Archived {
+			if (!showArchived && thread.Archived) || !s.sidebarFilter.matches(session, thread) {
 				continue
 			}
 			if query != "" && !envMatch && !threadMatches(thread, query) && !strings.Contains(strings.ToLower(projectNames[thread.ProjectID]), query) {
-				continue
+				if s.sidebarFilter.status != "Drafts" || !session.draftMatches(thread.ID, query) {
+					continue
+				}
 			}
 			entry := inboxThread{
 				owner: session, thread: thread, project: projectNames[thread.ProjectID],
 				pinned: session.pinned[thread.ID],
 			}
 			switch {
-			case query != "":
-				// A collapsed group must not hide a search result.
+			case flat:
 				recent = append(recent, entry)
+			case entry.pinned:
+				pinned = append(pinned, entry)
 			case thread.Status == proto.ThreadRunning:
 				working = append(working, entry)
 			case thread.Settled:
@@ -133,9 +278,10 @@ func (s *Session) sidebarInbox(c *ui.Context, search ui.Element) {
 		})
 	}
 	sortInboxThreads(recent)
+	sortInboxThreads(pinned)
 	sortInboxThreads(working)
 	sortInboxThreads(settled)
-	if query == "" || !search.Focused() || len(recent) == 0 {
+	if !flat || !search.Focused() || len(recent) == 0 {
 		s.sidebarMatch = ""
 	} else {
 		s.navigateSidebarSearch(c, search, recent)
@@ -150,25 +296,28 @@ func (s *Session) sidebarInbox(c *ui.Context, search ui.Element) {
 		}
 		return rows
 	}
-	if rows := toRows(recent); len(rows) > 0 {
-		sections = append(sections, section{rows: rows})
-	}
 	for _, group := range []struct {
 		name    string
 		threads []inboxThread
 	}{
+		{name: "Pinned", threads: pinned},
 		{name: "Working", threads: working},
+		{name: "Threads", threads: recent},
 		{name: "Settled", threads: settled},
 	} {
 		rows := toRows(group.threads)
 		if len(rows) == 0 {
 			continue
 		}
+		if flat {
+			sections = append(sections, section{rows: rows})
+			break
+		}
 		sections = append(sections, section{
 			title: i18n.T(group.name), rows: rows, status: strings.ToLower(group.name),
 		})
 	}
-	if len(projects) > 0 && query == "" {
+	if len(projects) > 0 {
 		rows := make([]inboxRow, 0, len(projects))
 		for _, entry := range projects {
 			rows = append(rows, inboxRow{project: &entry, owner: entry.owner})
@@ -177,7 +326,8 @@ func (s *Session) sidebarInbox(c *ui.Context, search ui.Element) {
 			title: i18n.T("Projects"), rows: rows, status: "projects",
 		})
 	}
-	if len(sections) == 0 && query != "" {
+	if len(sections) == 0 && flat {
+		s.sidebarRows = nil
 		ui.Column(c).FillWidth().Padding(12, 10).Gap(4).Children(func() {
 			text(c, i18n.T("Threads"), 12, t.TextMuted, 500)
 			faint(c, i18n.T("No threads match your search."), 12)
@@ -194,6 +344,19 @@ func (s *Session) sidebarInbox(c *ui.Context, search ui.Element) {
 	ui.List(c, &s.sidebarList, len(s.sidebarRows), func(i int) {
 		s.sidebarRow(c, i)
 	}).Grow(1).FillWidth().Gap(3).Padding(4, 8, 8, 8).Justify(ui.Start)
+}
+
+func (s *Session) draftMatches(id, query string) bool {
+	draft, files := s.drafts[id], s.attachmentDrafts[id]
+	if id == s.selected {
+		draft, files = s.draft, s.attachments
+	}
+	if strings.Contains(strings.ToLower(draft), query) {
+		return true
+	}
+	return slices.ContainsFunc(files, func(file proto.Attachment) bool {
+		return strings.Contains(strings.ToLower(file.Name), query)
+	})
 }
 
 // Follow the selected thread by key even when activity reorders the list.
@@ -328,7 +491,7 @@ func (s *Session) threadRow(c *ui.Context, entry inboxThread) {
 	if thread.Archived || thread.Settled {
 		titleColor = t.TextMuted
 	}
-	row := ui.Column(c).FillWidth().MinWidth(0).Gap(5).Padding(9, 10).Radius(8).Border(1, ui.Transparent)
+	row := ui.Column(c).FillWidth().MinWidth(0).Gap(5).Padding(8, 9).Radius(8).Border(1, ui.Transparent)
 	active := s == owner
 	if s.manager != nil {
 		active = s.manager.active == owner
@@ -337,25 +500,11 @@ func (s *Session) threadRow(c *ui.Context, entry inboxThread) {
 	if s.sidebarMatch != "" && s.sidebarMatch == owner.threadKey(thread.ID) {
 		row.Background(t.Background).BorderColor(t.Accent)
 	} else if selected {
-		row.Background(t.Background).BorderColor(t.Border).
-			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.05))
+		row.Background(t.Accent.Alpha(0.09)).BorderColor(t.Accent.Alpha(0.16))
 	} else if row.Hovered() {
 		row.Background(t.SurfaceHover)
 	}
 	row.Children(func() {
-		project := strings.TrimSpace(entry.project)
-		ui.Row(c).AlignItems(ui.Center).Gap(6).FillWidth().MinWidth(0).Children(func() {
-			if project != "" {
-				projectTile(c, project, 16)
-				ui.Text(c, project).FontSize(12).FontWeight(500).TextColor(t.TextMuted).
-					SingleLine().MinWidth(0).MaxWidth(150)
-			}
-			ui.Spacer(c)
-			if owner.threadPinned(thread.ID) {
-				ui.Icon(c, lucide.Pin()).FontSize(10).TextColor(t.TextMuted)
-			}
-			faint(c, relativeTime(thread.UpdatedAt), 11.5).Shrink(0)
-		})
 		ui.Row(c).AlignItems(ui.Center).Gap(6).FillWidth().MinWidth(0).Children(func() {
 			switch {
 			case thread.Status == proto.ThreadRunning:
@@ -372,37 +521,35 @@ func (s *Session) threadRow(c *ui.Context, entry inboxThread) {
 			if selected || owner.threadUnread(thread) {
 				label.FontWeight(600).TextColor(t.Text)
 			}
+			if entry.pinned {
+				ui.Icon(c, lucide.Pin()).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+			}
+			faint(c, relativeTime(thread.UpdatedAt), 11).Shrink(0)
+		})
+		ui.Row(c).AlignItems(ui.Center).Gap(5).FillWidth().MinWidth(0).Children(func() {
+			if project := strings.TrimSpace(entry.project); project != "" {
+				projectTile(c, project, 15)
+				text(c, project, 11.5, t.TextMuted, 500).SingleLine().MinWidth(0).MaxWidthPercent(45).Tooltip(project)
+				faint(c, "·", 11)
+			}
+			if thread.WorktreePath != "" {
+				ui.Icon(c, lucide.GitBranch()).FontSize(11).TextColor(t.TextMuted).Tooltip(thread.WorktreePath)
+			}
+			env := projectEnvironmentLabel(owner)
+			tip := strings.TrimSpace(env + "\n" + oneLine(thread.Summary, 120))
+			faint(c, env, 11.5).SingleLine().Grow(1).MinWidth(0).Tooltip(tip)
+			if thread.Provider != "" {
+				ui.Icon(c, lucide.Bot()).FontSize(13).TextColor(t.TextMuted).Tooltip(thread.Provider).Shrink(0)
+			}
 		})
 		draft := strings.TrimSpace(owner.draftFor(thread.ID))
-		preview := ""
-		if draft != "" {
-			preview = i18n.T("Draft: ") + oneLine(draft, 72)
-		} else {
-			preview = projectEnvironmentLabel(owner)
+		if draft == "" && !(active && owner.selected == thread.ID) && len(owner.attachmentDrafts[thread.ID]) > 0 {
+			draft = attachmentSummary(owner.attachmentDrafts[thread.ID])
 		}
-		if strings.TrimSpace(preview) != "" {
-			previewColor := t.TextMuted
-			if draft != "" {
-				previewColor = t.Accent
-			}
-			ui.Row(c).AlignItems(ui.Center).Gap(4).FillWidth().MinWidth(0).Children(func() {
-				switch {
-				case draft != "":
-					ui.Icon(c, lucide.SquarePen()).FontSize(10).TextColor(t.Accent)
-				case thread.WorktreePath != "":
-					ui.Icon(c, lucide.GitBranch()).FontSize(10).TextColor(t.TextMuted)
-				default:
-					ui.Icon(c, lucide.Laptop()).FontSize(12).TextColor(t.TextMuted)
-				}
-				tip := preview
-				if summary := oneLine(thread.Summary, 120); draft == "" && summary != "" {
-					tip += "\n" + summary
-				}
-				ui.Text(c, preview).FontSize(11.5).TextColor(previewColor).
-					SingleLine().Grow(1).MinWidth(0).Tooltip(tip)
-				if thread.Provider != "" {
-					ui.Icon(c, lucide.Bot()).FontSize(13).TextColor(t.TextMuted).Tooltip(thread.Provider)
-				}
+		if draft != "" {
+			ui.Row(c).AlignItems(ui.Center).Gap(5).FillWidth().Children(func() {
+				ui.Icon(c, lucide.SquarePen()).FontSize(11).TextColor(t.Accent)
+				text(c, i18n.T("Draft: ")+oneLine(draft, 72), 11.5, t.Accent).SingleLine().Grow(1).MinWidth(0)
 			})
 		}
 	})
@@ -427,6 +574,15 @@ func (s *Session) threadMenu(m *ui.Menu, thread proto.Thread) {
 	}
 	if m.Item(pinText).Chosen() {
 		owner.togglePin(thread)
+	}
+	if !compactView && !thread.Archived && thread.Status != proto.ThreadRunning {
+		label := i18n.T("Settle thread")
+		if thread.Settled {
+			label = i18n.T("Unsettle thread")
+		}
+		if m.Item(label).Chosen() {
+			owner.setThreadSettled(thread.ID, !thread.Settled)
+		}
 	}
 	if m.Item(i18n.T("Rename thread…")).Chosen() {
 		owner.inEnvironment(func() { owner.askRenameThread(thread) })()
@@ -458,7 +614,12 @@ func (s *Session) projectRow(c *ui.Context, entry inboxProject) {
 				SingleLine().MinWidth(0)
 		})
 		iconBtn(c, lucide.Ellipsis(), i18n.T("Project actions"), nil).Shrink(0).
-			PopoverMenuButton(func(m *ui.Menu) { owner.projectMenu(m, project) })
+			PopoverMenuButton(func(m *ui.Menu) {
+				if m.Item(i18n.T("Show project threads")).Chosen() {
+					s.showProjectThreads(owner, project.ID)
+				}
+				owner.projectMenu(m, project)
+			})
 	})
 	if row.RowClicked() {
 		s.selectSidebarThread(owner.sidebarID("project:" + project.ID))
@@ -489,8 +650,11 @@ func projectEnvironmentLabel(owner *Session) string {
 
 // sidebarFooter is the row of actions under the inbox.
 func (s *Session) sidebarFooter(c *ui.Context) {
-	ui.Row(c).AlignItems(ui.Center).Gap(4).FillWidth().Padding(10, 8).Children(func() {
-		iconBtn(c, lucide.Settings(), i18n.T("Settings"), s.openSettings).KeyShortcuts(ui.Cmd, ui.KeyComma)
+	ui.Row(c).AlignItems(ui.Center).Gap(2).FillWidth().Padding(8).BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Children(func() {
+		toolbarButton(c, "").Label(i18n.T("Settings")).KeyShortcuts(ui.Cmd, ui.KeyComma).MinWidth(0).Children(func() {
+			ui.Icon(c, lucide.Settings()).FontSize(16)
+			text(c, i18n.T("Settings"), 12.5, c.Theme().Text, 500).SingleLine().MinWidth(0)
+		}).OnClick(s.openSettings)
 		archived := lucide.Archive()
 		if s.showArchived {
 			archived = lucide.ArchiveRestore()
@@ -501,7 +665,10 @@ func (s *Session) sidebarFooter(c *ui.Context) {
 			s.openSettings()
 		})
 		ui.Spacer(c)
-		iconBtn(c, lucide.Search(), i18n.T("Search threads and actions"), s.openPalette).KeyShortcuts(ui.Cmd, ui.KeyK)
+		label := i18n.T("Search threads and actions")
+		toolbarButton(c, "").Label(label).Tooltip(label).KeyShortcuts(ui.Cmd, ui.KeyK).Padding(0, 4).Shrink(0).Children(func() {
+			keycap(c, ui.ShortcutText(ui.Cmd, ui.KeyK))
+		}).OnClick(s.openPalette)
 	})
 }
 

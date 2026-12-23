@@ -145,6 +145,65 @@ func TestUIDesktopThreadHistory(t *testing.T) {
 	}
 }
 
+func TestUIDesktopInboxFilters(t *testing.T) {
+	m := newManagerForTest(&testPost{}, memoryStorage(nil))
+	for _, env := range []string{"home", "work"} {
+		s := m.newSession(client.EnvironmentProfile{ID: env, Name: env})
+		t.Cleanup(s.disposeEnvironmentSession)
+		s.connected = true
+		s.projects = []proto.Project{{ID: "main", Name: "Main"}, {ID: "demo", Name: "Demo"}}
+		s.threads = []proto.Thread{
+			{ID: "recent", Title: env + " recent", ProjectID: "main", UpdatedAt: time.Now()},
+			{ID: "running", Title: env + " running", ProjectID: "demo", Status: proto.ThreadRunning},
+			{ID: "saved", Title: env + " saved", ProjectID: "demo"},
+		}
+		s.pinned = map[string]bool{"saved": true}
+		s.attachmentDrafts["saved"] = []proto.Attachment{{Name: "report.md"}}
+		m.profiles = append(m.profiles, s.profile)
+		m.sessions[env] = s
+	}
+	home, work := m.sessions["home"], m.sessions["work"]
+	m.active, m.current = home, "home"
+	tt := ui.NewTester((&clientApp{manager: m}).root, 1100, 800)
+	tt.Frame()
+	var groups []string
+	for _, row := range home.sidebarRows {
+		if row.header {
+			groups = append(groups, row.status)
+		}
+	}
+	if strings.Join(groups, ",") != "pinned,working,threads,projects" {
+		t.Fatalf("unexpected inbox order %v", groups)
+	}
+	home.showProjectThreads(work, "demo")
+	tt.Frame()
+	click := func(name string) {
+		t.Helper()
+		if err := tt.Click(i18n.T(name)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	click("Filter threads")
+	click("Drafts")
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
+	tt.Type("REPORT.MD")
+	tt.Frame()
+	if len(home.sidebarRows) != 1 || home.sidebarLabel(0) != "work saved" || !tt.HasText(i18n.T("Draft: ")+"report.md") {
+		t.Fatalf("combined project and draft filters did not isolate the attachment draft: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Key(ui.Cmd, ui.KeyN)
+	tt.Frame()
+	if m.active != work || !work.showNewThread || work.newThreadProj != "demo" || work.sidebarFilter != home.sidebarFilter {
+		t.Fatal("new thread did not follow the filtered project across environments")
+	}
+	click("Clear filters")
+	if !tt.HasText("home running") || !tt.HasText("work running") {
+		t.Fatal("clearing filters did not restore the full inbox")
+	}
+}
+
 func TestUIDesktopExpandedPanel(t *testing.T) {
 	tester, s := composerControlsEnv(t)
 	app := &clientApp{manager: tester.manager}
@@ -561,4 +620,149 @@ func TestUIDesktopNavigationWhileTyping(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyEscape)
 	}
+}
+
+func TestUIDesktopFocusMode(t *testing.T) {
+	tester, s := composerControlsEnv(t)
+	tt := ui.NewTester((&clientApp{manager: tester.manager}).root, 1440, 840)
+	tester.tt = tt
+	s.showSurface("files")
+	s.openFileTab("README.md")
+	tester.wait(t, 5*time.Second, func() bool { return !s.fileTabs[s.surface].busy }, "file loaded")
+	tab := s.fileTabs[s.surface]
+	tt.Key(ui.Cmd, ui.KeyL)
+	tt.Type("keep 这句")
+	tt.Key(ui.Shift, ui.KeyLeft)
+	tt.Key(ui.Shift, ui.KeyLeft)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyL)
+	tester.pump()
+	for _, label := range []string{"Search threads", "Close right panel", "Browse the checkout"} {
+		if _, ok := tt.Access(i18n.T(label)); ok {
+			t.Fatalf("%s is still visible in focus mode", label)
+		}
+	}
+	tt.Type("typing")
+	if !tt.Focused(i18n.T("Message")) || s.draft != "keep typing" {
+		t.Fatalf("entering focus mode interrupted typing: %q", s.draft)
+	}
+	if err := tt.Click(i18n.T("Exit focus mode")); err != nil {
+		t.Fatal(err)
+	}
+	tester.pump()
+	if !s.sidebarVisible() || !s.panelVisible() || s.fileTabs[s.surface] != tab || s.draft != "keep typing" {
+		t.Fatal("leaving focus mode did not restore the original workspace")
+	}
+	s.setSidebarOpen(false)
+	s.setRightOpen(false)
+	tester.pump()
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyL)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyL)
+	tester.pump()
+	if s.sidebarVisible() || s.panelVisible() {
+		t.Fatal("focus mode opened a previously closed pane")
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyL)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
+	tt.Type("Composer")
+	if !s.sidebarVisible() || s.sidebarQuery != "Composer" || s.panelVisible() {
+		t.Fatal("sidebar search did not leave focus mode and reveal only the sidebar")
+	}
+}
+
+func TestUIDesktopStartFromDraft(t *testing.T) {
+	tester, s := composerControlsEnv(t)
+	tt := ui.NewTester((&clientApp{manager: tester.manager}).root, 1000, 760)
+	tester.tt = tt
+	tester.pump()
+	tt.Key(ui.Cmd, ui.KeyL)
+	tt.Type("keep this draft")
+	tt.Key(ui.Cmd, ui.KeyN)
+	tester.pump()
+	if !tt.Focused(i18n.T("New thread message")) {
+		t.Fatal("new thread shortcut did not focus the opening prompt")
+	}
+	if err := tt.Click(i18n.T("Plan a feature")); err != nil {
+		t.Fatal(err)
+	}
+	tester.pump()
+	tt.Type("文件搜索")
+	want := i18n.T("Help me plan this feature: ") + "文件搜索"
+	if s.newThreadPrompt != want || s.threadBusy || len(s.threads) != 1 || tt.HasText(i18n.T("Explore project")) {
+		t.Fatalf("starter did not remain an editable draft: %q", s.newThreadPrompt)
+	}
+	if err := tt.Click(i18n.T("Cancel")); err != nil {
+		t.Fatal(err)
+	}
+	tester.pump()
+	if s.draft != "keep this draft" || s.showNewThread {
+		t.Fatal("cancel did not restore the original conversation draft")
+	}
+	tt.Key(ui.Cmd, ui.KeyN)
+	tt.Type("!")
+	if s.newThreadPrompt != want+"!" {
+		t.Fatal("reopening the new thread did not resume its draft")
+	}
+}
+
+func TestUIDesktopMinimumSplit(t *testing.T) {
+	tester, s := composerControlsEnv(t)
+	tt := ui.NewTester((&clientApp{manager: tester.manager}).root, 760, 480)
+	tester.tt = tt
+	tt.SetTitleBar(ui.TitleBar{Right: 138, Height: 48})
+	s.setSidebarWidth(350)
+	s.showSurface("files")
+	s.openFileTab("README.md")
+	tester.pump()
+	thread := s.detail.Thread
+	model := i18n.T("Choose model: ") + s.modelDisplayName(thread.Provider, thread.Model)
+	last := float32(220)
+	for _, label := range []string{i18n.T("Attach files"), model, i18n.T("Config"), i18n.T("Send")} {
+		a, ok := tt.Access(label)
+		if !ok || a.Bounds.X < last || a.Bounds.W < 28 || a.Bounds.X+a.Bounds.W > 480 || a.Bounds.Y < 400 {
+			t.Fatalf("%s overlaps or wraps in the narrow conversation: %+v", label, a.Bounds)
+		}
+		last = a.Bounds.X + a.Bounds.W
+	}
+	for _, name := range []string{"Open tabs", "Close README.md", "Close right panel"} {
+		a, ok := tt.Access(i18n.T(name))
+		if !ok || a.Bounds.X < 480 || a.Bounds.X+a.Bounds.W > 760 || (a.Bounds.Y < 48 && a.Bounds.X+a.Bounds.W > 622) {
+			t.Fatalf("%s overlaps the window controls: %+v", name, a.Bounds)
+		}
+	}
+	tt.SetSize(1440, 900)
+	tester.pump()
+	if search, ok := tt.Access(i18n.T("Search threads")); !ok || search.Bounds.W < 210 || s.sidebarWidth != 350 {
+		t.Fatal("temporary compression changed the saved sidebar width")
+	}
+}
+
+func TestUIDesktopResumeRecentThread(t *testing.T) {
+	tester, s := composerControlsEnv(t)
+	thread := s.detail.Thread
+	s.setSidebarOpen(false)
+	s.selectThread("")
+	for _, item := range []struct {
+		title             string
+		age               int
+		archived, settled bool
+	}{
+		{"Archived work", -2, true, false}, {"Finished work", -1, false, true},
+		{"Oldest work", 3, false, false}, {"Recent work", 1, false, false}, {"Older work", 2, false, false},
+	} {
+		s.upsertThread(proto.Thread{ID: item.title, Title: item.title, ProjectID: thread.ProjectID,
+			UpdatedAt: thread.UpdatedAt.Add(-time.Duration(item.age) * time.Hour), Archived: item.archived, Settled: item.settled})
+	}
+	tester.pump()
+	for _, title := range []string{"Archived work", "Finished work", "Oldest work"} {
+		if tester.tt.HasText(title) {
+			t.Fatalf("welcome screen included %s", title)
+		}
+	}
+	if !tester.tt.HasText("Recent work") || !tester.tt.HasText("Older work") {
+		t.Fatal("recent list did not include the three newest active threads")
+	}
+	if err := tester.tt.Click(thread.Title); err != nil {
+		t.Fatal(err)
+	}
+	tester.wait(t, 5*time.Second, func() bool { return s.detail.Thread.ID == thread.ID }, "resume recent thread")
 }

@@ -126,6 +126,8 @@ func (s *Session) threadPane(c *ui.Context) {
 	padding := float32(22)
 	if compact(c) {
 		padding = 16
+	} else if s.middleRoom(c) < 480 {
+		padding = 12
 	}
 	ui.Column(c).Fill().Children(func() {
 		if s.find.open {
@@ -164,6 +166,9 @@ func (s *Session) threadPane(c *ui.Context) {
 					spec.FocusLines = 3
 				} else {
 					spec.Placeholder = i18n.T("Ask anything. @ files, $ skills, / commands")
+					if s.middleRoom(c) < 440 {
+						spec.Placeholder = i18n.T("Ask the agent…")
+					}
 					if _, height := c.Size(); height >= 640 {
 						spec.EditorMinLines = 2
 					}
@@ -182,7 +187,7 @@ func (s *Session) transcript(c *ui.Context) {
 	t := c.Theme()
 	list := s.transcriptState()
 	groups := groupMessages(s.messages)
-	if s.find.open {
+	if s.find.open || s.promptTarget != "" {
 		s.revealMatch(groups)
 	}
 	list.Key = func(i int) any { return groups[i].ID }
@@ -203,8 +208,13 @@ func (s *Session) transcript(c *ui.Context) {
 		// messaging apps do; desktop starts a short transcript at the top.
 		justify = ui.End
 		padding = 20
-	} else if groups[0].Day == i18n.T("Today") {
-		groups[0].Day = ""
+	} else {
+		if s.middleRoom(c) < 480 {
+			padding = 12
+		}
+		if groups[0].Day == i18n.T("Today") {
+			groups[0].Day = ""
+		}
 	}
 	ui.List(c, list, len(groups), func(i int) {
 		s.turn(c, groups[i])
@@ -374,6 +384,10 @@ func (s *Session) messageBody(c *ui.Context, m proto.Message) {
 			})
 			s.messageFooter(c, m, message)
 		})
+		if s.promptTarget != "" && s.promptTarget == m.ID {
+			message.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+			s.promptTarget = ""
+		}
 		return
 	}
 	switch m.Kind {
@@ -405,14 +419,18 @@ func (s *Session) messageBody(c *ui.Context, m proto.Message) {
 	message := ui.Column(c).Gap(3).MinWidth(0)
 	message.Children(func() {
 		text := s.markdownPreview(m.Content, "")
-		options := s.md
+		state := ui.Local(message, "message-markdown", func() messageMarkdownState { return messageMarkdownState{} })
+		options := &state.options
+		options.Theme = s.md.Theme
+		options.OnLink, options.CodeLink = nil, nil
+		options.Anchor, options.AnchorVersion = state.heading, state.headingVersion
 		if !compact(c) {
-			s.messageLinks(c, message, &options)
+			s.messageLinks(c, state)
 		}
 		if m.Status == "running" {
-			markdown.Stream(c, text, &options)
+			markdown.Stream(c, text, options)
 		} else {
-			markdown.View(c, text, &options)
+			markdown.View(c, text, options)
 		}
 		if m.Status == "cancelled" {
 			faint(c, i18n.T("Stopped."), 11.5)
@@ -421,8 +439,17 @@ func (s *Session) messageBody(c *ui.Context, m proto.Message) {
 	})
 }
 
-func (s *Session) messageLinks(c *ui.Context, message ui.Element, options *markdown.Options) {
+// Keep one options value per message: the Markdown view holds what it
+// caches inside it, and each message needs its own heading and link state.
+type messageMarkdownState struct {
+	options        markdown.Options
+	heading        string
+	headingVersion uint64
+}
+
+func (s *Session) messageLinks(c *ui.Context, state *messageMarkdownState) {
 	root := s.fileRoot()
+	options := &state.options
 	options.CodeLink = func(code string) (string, bool) {
 		if name, _ := messageFile(root, code, true); name != "" {
 			return url.PathEscape(code), true
@@ -430,16 +457,10 @@ func (s *Session) messageLinks(c *ui.Context, message ui.Element, options *markd
 		return "", false
 	}
 	// OnLink also takes over Markdown's built-in heading navigation.
-	type heading struct {
-		name    string
-		version uint64
-	}
-	anchor := ui.Local(message, "heading", func() heading { return heading{} })
-	options.Anchor, options.AnchorVersion = anchor.name, anchor.version
 	options.OnLink = func(dest string) {
 		switch {
 		case strings.HasPrefix(dest, "#"):
-			anchor.name, anchor.version = dest, anchor.version+1
+			state.heading, state.headingVersion = dest, state.headingVersion+1
 		case ui.SafeToOpen(dest):
 			c.OpenURL(dest)
 		default:
@@ -691,7 +712,12 @@ func dayLabel(at time.Time) string {
 	case y == ny && m == nm && d == nd:
 		return i18n.T("Today")
 	case y == yy && m == ym && d == yd:
-		return "Yesterday"
+		return i18n.T("Yesterday")
+	case i18n.Current() == i18n.Chinese:
+		if y == ny {
+			return local.Format("1月2日")
+		}
+		return local.Format("2006年1月2日")
 	case y == now.Year():
 		return local.Format("Jan 2")
 	}

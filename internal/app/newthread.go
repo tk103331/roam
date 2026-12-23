@@ -14,23 +14,31 @@ import (
 // message's composer, and the choices that shape the thread.
 func (s *Session) newThreadPage(c *ui.Context) {
 	_, height := c.Size()
+	room := s.middleRoom(c)
+	inset, gap, lines := float32(24), float32(20), 3
+	if room < 540 || height < 640 {
+		inset, gap, lines = 12, 14, 2
+	}
 	// A scroll child's percentage height has no viewport to resolve
 	// against. Give the welcome group room to center in a tall window,
 	// while letting a short window scroll all of its controls.
-	minHeight := max(float32(0), min(height-windowTitleBarHeight(c)-48, 720))
-	ui.Column(c).Fill().Padding(24, 28).Children(func() {
+	minHeight := max(float32(0), min(height-windowTitleBarHeight(c)-2*inset, 800))
+	ui.Column(c).Fill().Padding(inset).Children(func() {
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).WidthPercent(100).MinHeight(minHeight).
 				Center().Children(func() {
-				ui.Column(c).WidthPercent(100).MaxWidth(800).Gap(24).Children(func() {
-					s.newThreadHero(c)
+				ui.Column(c).WidthPercent(100).MaxWidth(760).Gap(gap).Children(func() {
+					s.newThreadHero(c, room >= 420 && height >= 640)
 					ui.Column(c).FillWidth().Gap(10).Children(func() {
 						s.newThreadContext(c, s.openNewProjectForThread)
+						focus := s.focusNewThread
+						s.focusNewThread = false
 						s.composerCard(c, composerSpec{
 							Draft:          &s.newThreadPrompt,
 							Label:          i18n.T("New thread message"),
-							Placeholder:    i18n.T("Ask anything. @ files, $ skills, / commands"),
-							EditorMinLines: 3,
+							Placeholder:    i18n.T("Describe a task or ask a question…"),
+							FocusEnd:       focus,
+							EditorMinLines: lines,
 							AllowEmpty:     true,
 							SendDisabled:   s.threadBusy || s.newThreadProj == "",
 							SendLabel:      i18n.T("Create thread"),
@@ -43,15 +51,20 @@ func (s *Session) newThreadPage(c *ui.Context) {
 							// The page's content room decides whether the
 							// agent, model and permission pills share the
 							// Create thread row or take one above it.
-							ContentInset:     80,
-							ContentMaxWidth:  800,
+							ContentInset:     2*inset + 24,
+							ContentMaxWidth:  760,
 							ControlsMinWidth: s.newThreadControlsMinWidth(),
 							OnDropFiles:      s.attachNewThreadPaths,
 							OnPaste:          s.pasteNewThread,
 						})
 					})
-					if s.connErr != "" {
-						errorNote(c, s.connErr)
+					if height >= 600 && room >= 340 && s.newThreadProj != "" {
+						// Keep the editor still when the first keystroke hides the starters.
+						ui.Row(c).FillWidth().MinHeight(controlMinHeight(c)).Justify(ui.Center).Gap(8).Children(func() {
+							if s.newThreadPrompt == "" && !s.threadBusy {
+								s.focusNewThread = s.threadStarters(c)
+							}
+						})
 					}
 				})
 			})
@@ -61,28 +74,44 @@ func (s *Session) newThreadPage(c *ui.Context) {
 
 // newThreadHero greets the reader and names the project a thread starts
 // in.
-func (s *Session) newThreadHero(c *ui.Context) {
+func (s *Session) newThreadHero(c *ui.Context, roomy bool) {
 	t := c.Theme()
-	project := ""
-	for _, candidate := range s.projects {
-		if candidate.ID == s.newThreadProj {
-			project = candidate.Name
-			break
+	project, _ := s.projectByID(s.newThreadProj)
+	ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(7).Children(func() {
+		size := float32(18)
+		if roomy {
+			size = 25
+			ui.Image(c, roamMark).Size(38, 38).Margin(0, 0, 6, 0)
+		}
+		text(c, i18n.T("What should we build?"), size, t.Text, 650).TextAlign(ui.Center)
+		if project.Name == "" {
+			text(c, i18n.T("Choose a project to get started."), 13, t.TextMuted).TextAlign(ui.Center)
+		} else if roomy {
+			text(c, i18n.T("Start a new thread in %s.", project.Name), 13, t.TextMuted).SingleLine().MaxWidthPercent(100)
+		}
+	})
+}
+
+// Starters fill the draft and return focus to the editor for further input.
+func (s *Session) threadStarters(c *ui.Context) bool {
+	t := c.Theme()
+	focus := false
+	starter := func(icon *ui.SVG, label, prompt string) {
+		b := toolbarButton(c, "").Label(label).MinWidth(0).Padding(6, 11).Gap(6).Radius(18).Border(1, t.Border)
+		if compact(c) {
+			b.MinHeight(44).Radius(22)
+		}
+		b.Children(func() {
+			ui.Icon(c, icon).FontSize(15).TextColor(t.TextMuted).Shrink(0)
+			text(c, label, 12.5, t.Text, 500).SingleLine().MinWidth(0)
+		})
+		if b.Clicked() {
+			s.newThreadPrompt, focus = prompt, true
 		}
 	}
-	subtitle := i18n.T("Choose a project below to give the agent a workspace.")
-	if project != "" {
-		subtitle = i18n.T("Start a new thread in ") + project + "."
-	}
-	ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Row(c).AlignItems(ui.Baseline).Center().Gap(0).Wrap().Children(func() {
-			ui.Text(c, i18n.T("What should we build in")).FontSize(22).FontWeight(600).
-				TextAlign(ui.Center).TextColor(t.Text)
-			brandWordmark(c, 24).MarginStart(8)
-			ui.Text(c, "?").FontSize(22).FontWeight(600).TextColor(t.Text)
-		})
-		text(c, subtitle, 12.5, t.TextMuted).TextAlign(ui.Center).MaxLines(2)
-	})
+	starter(lucide.FolderOpen(), i18n.T("Explore project"), i18n.T("Explain how this project is organized and where to start reading the code."))
+	starter(lucide.Lightbulb(), i18n.T("Plan a feature"), i18n.T("Help me plan this feature: "))
+	return focus
 }
 
 // newThreadContext keeps project, checkout and branch in one wrapping
@@ -171,7 +200,11 @@ func (s *Session) newThreadWorktreeChoice(c *ui.Context) {
 	if compact(c) {
 		ui.Box(c).Width(1).Height(18).Background(c.Theme().Border).Shrink(0)
 	}
-	checkout := workspaceChoice(c, lucide.GitFork(), i18n.T("Worktree: ")+worktreeLabel, worktreeLabel)
+	value := worktreeLabel
+	if !compact(c) && s.middleRoom(c) < 540 && !s.newThreadWT && s.newThreadExistingWT == "" {
+		value = i18n.T("Checkout")
+	}
+	checkout := workspaceChoice(c, lucide.GitFork(), i18n.T("Worktree: ")+worktreeLabel, value)
 	checkout.Tooltip(i18n.T("The selected branch will be checked out in the project.")).PopoverMenuButton(func(m *ui.Menu) {
 		if m.Item(i18n.T("Current checkout")).Checked(!s.newThreadWT && s.newThreadExistingWT == "").Chosen() {
 			s.newThreadWT, s.newThreadExistingWT = false, ""
@@ -218,7 +251,7 @@ func (s *Session) newThreadWorktreeChoice(c *ui.Context) {
 		return
 	}
 	ui.Combobox(c, &s.newThreadBase, s.branchNames()).Label(i18n.T("Branch")).
-		Width(180).MaxWidthPercent(100).MinWidth(0).MinHeight(controlMinHeight(c)).
+		Width(144).Grow(1).MaxWidth(180).MinWidth(0).MinHeight(controlMinHeight(c)).
 		Placeholder(i18n.T("Choose a branch")).
 		Tooltip(i18n.T("The selected branch will be checked out in the project.")).
 		Disabled(s.newThreadExistingWT != "" || s.newThreadBranchesBusy)
@@ -266,7 +299,7 @@ func (s *Session) newThreadControlsMinWidth() float32 {
 	const pill = float32(16 + 13 + 10 + 12)
 	const attach, send, gaps = float32(30), float32(32), float32(24)
 	need := labelWidth(s.newThreadAgentLabel()) + labelWidth(s.newThreadModelLabel()) +
-		labelWidth(string(s.newThreadPerm)) + 3*pill + attach + send + gaps
+		labelWidth(i18n.T(string(s.newThreadPerm))) + 3*pill + attach + send + gaps
 	return max(460, need)
 }
 
@@ -277,14 +310,17 @@ func (s *Session) newThreadControlsMinWidth() float32 {
 // keep separate pills.
 func (s *Session) newThreadControls(c *ui.Context) {
 	phone := compact(c)
+	tight := !phone && s.middleRoom(c) < 540
 	width, _ := c.Size()
 	choice := func(icon *ui.SVG, label, value string, limit float32, chevron bool) ui.Element {
 		b := toolbarButton(c, "").Label(label).MaxWidthPercent(100).MinWidth(0)
 		if phone {
 			b.Gap(3).MinHeight(44).MinWidth(44).Padding(0, 4).TextColor(c.Theme().Text)
+		} else if tight {
+			b.Gap(4).Padding(4, 5).TextColor(c.Theme().Text).Tooltip(value)
 		}
 		return b.Children(func() {
-			if !phone {
+			if !phone && !tight {
 				ui.Icon(c, icon).FontSize(13)
 			}
 			name := ui.Text(c, value).FontSize(11.5).SingleLine().MinWidth(0).MaxWidth(limit)
@@ -299,7 +335,7 @@ func (s *Session) newThreadControls(c *ui.Context) {
 	build := func() {
 		agentName, modelName := s.newThreadAgentLabel(), s.newThreadModelLabel()
 		provider := agentName
-		if phone && agentName == "Claude Code" {
+		if (phone || tight) && agentName == "Claude Code" {
 			provider = "Claude"
 			modelName = strings.TrimPrefix(modelName, "Claude ")
 		}
@@ -334,13 +370,23 @@ func (s *Session) newThreadControls(c *ui.Context) {
 			configMenu(c, config, []configOption{s.newThreadPermissionOption()})
 			return
 		}
-		s.configOptions(c, []configOption{s.newThreadPermissionOption()})
+		permission := s.newThreadPermissionOption()
+		if tight {
+			b := choice(permission.icon, permission.pillLabel(), permission.currentLabel(), 96, true).Tooltip(permission.pillLabel())
+			configMenu(c, b, []configOption{permission})
+			return
+		}
+		s.configOptions(c, []configOption{permission})
 	}
 	if phone {
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(build)
 		return
 	}
-	ui.Row(c).FillWidth().MinWidth(0).Wrap().AlignItems(ui.Center).Gap(2).Children(build)
+	row := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(2)
+	if !tight {
+		row.Wrap()
+	}
+	row.Children(build)
 }
 
 // newThreadAgentLabel names the agent a new thread starts.

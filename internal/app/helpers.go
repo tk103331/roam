@@ -101,24 +101,19 @@ func relativeTime(at time.Time) string {
 	age := time.Since(at)
 	switch {
 	case age < time.Minute:
-		return "now"
+		return i18n.T("now")
 	case age < time.Hour:
-		return fmt.Sprintf("%dm", int(age.Minutes()))
+		return i18n.T("%dm", int(age.Minutes()))
 	case age < 24*time.Hour:
-		return fmt.Sprintf("%dh", int(age.Hours()))
+		return i18n.T("%dh", int(age.Hours()))
 	case age < 7*24*time.Hour:
-		return fmt.Sprintf("%dd", int(age.Hours()/24))
-	case at.Year() == time.Now().Year():
-		return at.Local().Format("Jan 2")
+		return i18n.T("%dd", int(age.Hours()/24))
+	case at.Local().Year() == time.Now().Year():
+		return dayLabel(at)
+	case i18n.Current() == i18n.Chinese:
+		return at.Local().Format("2006年1月")
 	}
 	return at.Local().Format("Jan 2006")
-}
-
-func plural(n int, singular, multiple string) string {
-	if n == 1 {
-		return singular
-	}
-	return multiple
 }
 
 // oneLine collapses whitespace and clips text to limit runes.

@@ -195,6 +195,7 @@ type Session struct {
 	mobilePRSeq           int
 	newThreadEnv          string
 	newThreadPrompt       string
+	focusNewThread        bool
 	newThreadVisited      map[*Session]bool
 	showDiff              bool
 	updates               updateState
@@ -276,9 +277,11 @@ type Session struct {
 	newThreadBranchesSeq  int
 
 	sidebarOpen      bool
+	focusMode        bool
 	workspaceHidden  bool
 	sidebarWidth     float32
 	sidebarQuery     string
+	sidebarFilter    inboxFilter
 	sidebarCollapsed map[string]bool
 	seen             map[string]time.Time
 	drafts           map[string]string
@@ -346,6 +349,8 @@ type Session struct {
 	sidebarMatch   string
 	composerHandle ui.Handle
 	focusDraftEnd  bool
+	draftSelection [2]int
+	resumeDraft    bool
 	transcriptList ui.ListState
 	transcriptByID map[string]*ui.ListState
 	tabs           []string
@@ -362,6 +367,8 @@ type Session struct {
 	deleteOpen    bool
 	editOpen      bool
 	paletteQuery  string
+	paletteScope  string
+	promptTarget  string
 	filePicker    *filePicker
 	diffFileIndex int
 	deviceShot    string
@@ -474,6 +481,9 @@ func newSession(win *mygo.Window, shared appStorage, manager *Manager, profile c
 	}
 	if raw, ok := s.store.GetItem("rightOpen"); ok {
 		s.rightOpen = raw != "false"
+	}
+	if raw, ok := s.store.GetItem("workspaceHidden"); ok {
+		s.workspaceHidden = raw == "true"
 	}
 	s.diffSplit = true
 	if raw, ok := s.store.GetItem("diffSplit"); ok {

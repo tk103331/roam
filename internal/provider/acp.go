@@ -61,7 +61,7 @@ func (a *ACP) Snapshot(ctx context.Context) proto.Provider {
 			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
 			"terminal": false,
 		},
-		"clientInfo": map[string]any{"name": "Roam", "version": "0.1.0"},
+		"clientInfo": map[string]any{"name": "Roam", "version": "0.2.0"},
 	}, 20*time.Second)
 	if err != nil {
 		p.Error = "ACP initialize failed: " + err.Error()
@@ -268,7 +268,7 @@ func (a *ACP) Run(ctx context.Context, turn Turn, sink Sink) error {
 			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
 			"terminal": false,
 		},
-		"clientInfo": map[string]any{"name": "Roam", "version": "0.1.0"},
+		"clientInfo": map[string]any{"name": "Roam", "version": "0.2.0"},
 	}, 20*time.Second); err != nil {
 		return err
 	}

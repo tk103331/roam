@@ -757,6 +757,7 @@ func (s *Session) showSurface(name string) {
 		s.openMobileSurface(name)
 		return
 	}
+	s.focusMode = false
 	if !s.rightOpen {
 		s.rightOpen = true
 		_ = s.store.SetItem("rightOpen", "true")

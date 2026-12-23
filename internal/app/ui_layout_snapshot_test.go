@@ -65,17 +65,6 @@ func TestUILayoutSnapshots(t *testing.T) {
 			}
 			app := &clientApp{manager: tester.manager}
 			tester.tt = ui.NewTester(app.root, size.w, size.h)
-			if size.w < 760 {
-				tester.tt.SetPreferences(ui.Preferences{Pointer: ui.PointerCoarse, NoHover: true, NoAnyHover: true})
-			}
-			session.selectThread(thread.ID)
-			tester.wait(t, 15*time.Second, func() bool { return len(session.messages) >= 2 }, "messages")
-			session.rightOpen, session.surface, session.tabs = true, "", nil
-			tester.pump()
-			body, ok := tester.tt.Find("hello")
-			if !ok || body.H != 19 {
-				t.Fatalf("user message is not one line high: %+v", body)
-			}
 			save := func(name string) {
 				t.Helper()
 				file, err := os.Create(filepath.Join(out, size.name+"-"+name+".png"))
@@ -87,8 +76,26 @@ func TestUILayoutSnapshots(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if size.w < 760 {
+				tester.tt.SetPreferences(ui.Preferences{Pointer: ui.PointerCoarse, NoHover: true, NoAnyHover: true})
+			} else {
+				tester.pump()
+				save("welcome")
+			}
+			session.selectThread(thread.ID)
+			tester.wait(t, 15*time.Second, func() bool { return len(session.messages) >= 2 }, "messages")
+			session.rightOpen, session.surface, session.tabs = true, "", nil
+			tester.pump()
+			body, ok := tester.tt.Find("hello")
+			if !ok || body.H != 19 {
+				t.Fatalf("user message is not one line high: %+v", body)
+			}
 			save("conversation")
 			if size.w >= 760 {
+				tester.tt.Key(ui.Cmd|ui.Shift, ui.KeyL)
+				tester.pump()
+				save("focus")
+				tester.tt.Key(ui.Cmd|ui.Shift, ui.KeyL)
 				tester.tt.Key(ui.Cmd, ui.KeyF)
 				tester.tt.Type("hello")
 				tester.pump()
@@ -97,6 +104,14 @@ func TestUILayoutSnapshots(t *testing.T) {
 				tester.tt.Key(ui.Cmd, ui.KeyK)
 				tester.pump()
 				save("palette")
+				tester.tt.Key(0, ui.KeyEscape)
+				session.showProjectThreads(session, project.ID)
+				tester.pump()
+				save("project-filter")
+				session.filterInbox(inboxFilter{})
+				tester.tt.Key(ui.Cmd|ui.Shift, ui.KeyJ)
+				tester.pump()
+				save("prompts")
 				tester.tt.Key(0, ui.KeyEscape)
 				tester.tt.Key(ui.Cmd, ui.KeyP)
 				tester.wait(t, 5*time.Second, func() bool { return tester.tt.HasText("README.md") }, "file picker")
@@ -132,6 +147,11 @@ func TestUILayoutSnapshots(t *testing.T) {
 					t.Fatal("new thread action is missing")
 				}
 				save("new-thread")
+				lang := i18n.Current()
+				i18n.Set(i18n.Chinese)
+				tester.pump()
+				save("new-thread-zh")
+				i18n.Set(lang)
 			} else {
 				session.openMobileSurface("files")
 				tester.wait(t, 15*time.Second, func() bool { return !session.rightBusy }, "files")

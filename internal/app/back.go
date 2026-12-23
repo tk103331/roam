@@ -32,6 +32,7 @@ func (s *Session) leaveMobileThread() {
 	s.persistView()
 	s.leaveTranscript()
 	s.selected = ""
+	s.focusMode = false
 	s.find = threadFind{}
 }
 

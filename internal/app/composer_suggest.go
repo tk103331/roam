@@ -20,7 +20,7 @@ type slashCommand struct {
 // slashCommands are Roam's app-level composer commands.
 func (s *Session) slashCommands() []slashCommand {
 	return []slashCommand{
-		{Name: "new", Desc: i18n.T("Start a thread"), Run: s.openNewThread},
+		{Name: "new", Desc: i18n.T("Start a thread"), Run: s.newSidebarThread},
 		{Name: "settings", Desc: i18n.T("Environment defaults"), Run: s.openSettings},
 		{Name: "files", Desc: i18n.T("Browse the checkout"), Run: func() { s.showSurface("files") }},
 		{Name: "diff", Desc: i18n.T("Working tree changes"), Run: func() { s.showSurface("diff") }},

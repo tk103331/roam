@@ -3,7 +3,9 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -199,51 +201,17 @@ func (s *Session) paletteItems() []paletteItem {
 	if s.filePicker != nil {
 		return s.filePickerItems()
 	}
-	items := []paletteItem{
-		{id: "new-thread", group: i18n.T("Actions"), label: i18n.T("New thread"), icon: lucide.MessageSquarePlus()},
-		{id: "new-project", group: i18n.T("Actions"), label: i18n.T("New project"), icon: lucide.FolderPlus()},
-		{id: "settings", group: i18n.T("Actions"), label: i18n.T("Settings"), icon: lucide.Settings()},
-		{id: "toggle-archived", group: i18n.T("View"), label: s.archivedLabel(), icon: lucide.Archive()},
-		{id: "toggle-sidebar", group: i18n.T("View"), label: i18n.T("Toggle sidebar"), icon: lucide.PanelLeft()},
-	}
-	var tools []paletteItem
-	if !s.narrow {
-		items = append(items, paletteItem{id: "toggle-panel", group: i18n.T("View"), label: i18n.T("Toggle right panel"), icon: lucide.PanelRight()})
-		if s.selected != "" && !s.showNewThread {
-			items = append(items, paletteItem{id: "find-thread", group: i18n.T("Actions"), label: i18n.T("Find in thread"), icon: lucide.Search()})
-			items = append(items, paletteItem{id: "quick-open", group: i18n.T("Actions"), label: i18n.T("Quick open file"), description: "⌘P", icon: lucide.FileText()})
-			for _, shortcut := range desktopSurfaceShortcuts {
-				tools = append(tools, paletteItem{id: "surface:" + shortcut.name, group: i18n.T("Surfaces"), label: s.surfaceTitle(shortcut.name), icon: s.surfaceIcon(shortcut.name)})
-			}
-		}
-	}
-	showArchived := s.showArchived
-	sessions := []*Session{s}
-	if s.manager != nil && len(s.manager.profiles) > 0 {
-		sessions = nil
-		for _, p := range s.manager.profiles {
-			if session := s.manager.sessions[p.ID]; session != nil {
-				sessions = append(sessions, session)
-			}
-		}
-	}
-	for _, session := range sessions {
-		projects := map[string]string{}
-		for _, p := range session.projects {
-			projects[p.ID] = p.Name
-		}
-		for _, t := range session.threads {
-			if t.Archived && !showArchived {
-				continue
-			}
-			items = append(items, paletteItem{
-				id: "thread:" + session.threadKey(t.ID), group: i18n.T("Threads"),
-				label: t.Title, description: projects[t.ProjectID] + " · " + session.envName(),
-				icon: lucide.MessageSquare(),
-			})
-		}
-	}
 	query := strings.ToLower(strings.TrimSpace(s.paletteQuery))
+	if s.paletteScope == "Prompts" {
+		return s.promptItems(query)
+	}
+	var items, tools []paletteItem
+	if s.paletteScope == "" || s.paletteScope == "Commands" {
+		items, tools = s.paletteCommands()
+	}
+	if s.paletteScope == "" || s.paletteScope == "Threads" {
+		items = s.appendPaletteThreads(items)
+	}
 	items = append(items, tools...)
 	if query != "" {
 		filtered := items[:0]
@@ -254,8 +222,7 @@ func (s *Session) paletteItems() []paletteItem {
 		}
 		items = filtered
 	}
-	// The server matched the original content, which can include newlines
-	// and spaces that have been folded in the displayed snippet.
+	// Server matches can span whitespace folded in the displayed snippet.
 	for _, hit := range s.paletteSearch.hits {
 		items = append(items, paletteItem{
 			id: "message:" + hit.ThreadID + ":" + hit.MessageID, group: i18n.T("Messages"),
@@ -264,6 +231,127 @@ func (s *Session) paletteItems() []paletteItem {
 		})
 	}
 	return items
+}
+
+// Only search the current conversation's user messages. Match the full text
+// before clipping it and keep identical prompts distinct by message ID.
+func (s *Session) promptItems(query string) []paletteItem {
+	var items []paletteItem
+	for i := len(s.messages) - 1; i >= 0; i-- {
+		m := &s.messages[i]
+		if m.Role != proto.RoleUser || m.ID == "" {
+			continue
+		}
+		body := strings.TrimSpace(m.Content)
+		for _, a := range m.Attachments {
+			body += " " + a.Name
+		}
+		if strings.TrimSpace(body) == "" {
+			continue
+		}
+		if query != "" {
+			lower := strings.ToLower(body)
+			at := strings.Index(lower, query)
+			if at < 0 {
+				continue
+			}
+			// Case conversion can change byte lengths. Clip by rune so that
+			// the matching phrase remains visible even in long prompts.
+			if start := utf8.RuneCountInString(lower[:at]) - 20; start > 0 {
+				body = "…" + string([]rune(body)[start:])
+			}
+		}
+		var when string
+		if !m.CreatedAt.IsZero() {
+			when = dayLabel(m.CreatedAt) + m.CreatedAt.Local().Format(" 15:04")
+		}
+		items = append(items, paletteItem{id: "prompt:" + m.ID, label: oneLine(body, 160), description: when, icon: lucide.MessageSquare()})
+	}
+	return items
+}
+
+func (s *Session) paletteCommands() ([]paletteItem, []paletteItem) {
+	items := []paletteItem{
+		{id: "new-thread", group: i18n.T("Actions"), label: i18n.T("New thread"), description: ui.ShortcutText(ui.Cmd, ui.KeyN), icon: lucide.MessageSquarePlus()},
+		{id: "new-project", group: i18n.T("Actions"), label: i18n.T("New project"), description: ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyN), icon: lucide.FolderPlus()},
+		{id: "settings", group: i18n.T("Actions"), label: i18n.T("Settings"), description: ui.ShortcutText(ui.Cmd, ui.KeyComma), icon: lucide.Settings()},
+		{id: "toggle-archived", group: i18n.T("View"), label: s.archivedLabel(), icon: lucide.Archive()},
+		{id: "toggle-sidebar", group: i18n.T("View"), label: i18n.T("Toggle sidebar"), description: ui.ShortcutText(ui.Cmd, ui.KeyB), icon: lucide.PanelLeft()},
+	}
+	var tools []paletteItem
+	if !s.narrow {
+		items = append(items, paletteItem{id: "toggle-panel", group: i18n.T("View"), label: i18n.T("Toggle right panel"), description: ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyB), icon: lucide.PanelRight()})
+		if s.selected != "" && !s.showNewThread {
+			items = append(items, paletteItem{id: "find-thread", group: i18n.T("Actions"), label: i18n.T("Find in thread"), description: ui.ShortcutText(ui.Cmd, ui.KeyF), icon: lucide.Search()})
+			items = append(items, paletteItem{id: "jump-prompt", group: i18n.T("Actions"), label: i18n.T("Jump to prompt"), description: ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyJ), icon: lucide.MessageCircle()})
+			items = append(items, paletteItem{id: "quick-open", group: i18n.T("Actions"), label: i18n.T("Quick open file"), description: ui.ShortcutText(ui.Cmd, ui.KeyP), icon: lucide.FileText()})
+			items = append(items, paletteItem{id: "focus-mode", group: i18n.T("View"), label: s.focusModeLabel(), description: ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyL), icon: lucide.Maximize()})
+			for _, shortcut := range desktopSurfaceShortcuts {
+				tools = append(tools, paletteItem{id: "surface:" + shortcut.name, group: i18n.T("Surfaces"), label: s.surfaceTitle(shortcut.name), description: shortcut.label, icon: s.surfaceIcon(shortcut.name)})
+			}
+		}
+	}
+	return items, tools
+}
+
+func (s *Session) appendPaletteThreads(items []paletteItem) []paletteItem {
+	for _, session := range s.inboxSessions() {
+		projects := map[string]string{}
+		for _, p := range session.projects {
+			projects[p.ID] = p.Name
+		}
+		for _, t := range session.threads {
+			if t.Archived && !s.showArchived {
+				continue
+			}
+			items = append(items, paletteItem{
+				id: "thread:" + session.threadKey(t.ID), group: i18n.T("Threads"),
+				label: t.Title, description: projects[t.ProjectID] + " · " + session.envName(),
+				icon: lucide.MessageSquare(),
+			})
+		}
+	}
+	return items
+}
+
+func (s *Session) paletteTabs(c *ui.Context, field ui.Element) {
+	t := c.Theme()
+	scopes := []string{"", "Threads", "Messages", "Commands"}
+	if s.selected != "" && !s.showNewThread {
+		scopes = append(scopes, "Prompts")
+	}
+	choose := func(scope string) {
+		s.paletteScope = scope
+		s.updatePaletteSearch()
+		field.Focus()
+	}
+	index := slices.Index(scopes, s.paletteScope)
+	switch {
+	case c.Shortcut(ui.Ctrl, ui.KeyTab):
+		choose(scopes[(index+1)%len(scopes)])
+	case c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab):
+		choose(scopes[(index+len(scopes)-1)%len(scopes)])
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+		for _, scope := range scopes {
+			label := i18n.T("All")
+			if scope != "" {
+				label = i18n.T(scope)
+			}
+			selected := s.paletteScope == scope
+			b := toolbarButton(c, label).Selected(selected).KeepFocus().FontWeight(600)
+			if selected {
+				b.Background(t.Accent.Alpha(0.12)).TextColor(t.Accent)
+			}
+			if b.Clicked() && !selected {
+				choose(scope)
+			}
+		}
+		if s.paletteScope == "Messages" {
+			ui.Spacer(c)
+			faint(c, s.envName(), 11.5).SingleLine().MinWidth(0)
+		}
+	})
 }
 
 // paletteDialog searches the environment's threads, messages and
@@ -277,17 +365,41 @@ func paletteDialog(c *ui.Context, s *Session) {
 			key, label, hint := "palette-search", i18n.T("Search commands"), i18n.T("Search threads, messages and actions…")
 			if files {
 				key, label, hint = "file-search", i18n.T("Quick open file"), i18n.T("File name or path, e.g. main.go:42:5")
+			} else {
+				switch s.paletteScope {
+				case "Threads":
+					hint = i18n.T("Search threads")
+				case "Messages":
+					hint = i18n.T("Search messages")
+				case "Commands":
+					hint = label
+				case "Prompts":
+					hint = i18n.T("Search your prompts in this thread")
+				}
 			}
 			field := ui.SearchField(c.Key(key), &s.paletteQuery).Label(label).Placeholder(hint).AutoFocus()
 			if field.Changed() {
-				s.paletteRow = -1
-				if !files {
-					s.searchMessages(&s.paletteSearch, s.paletteQuery)
-				}
+				s.updatePaletteSearch()
+			}
+			if !files && !compact(c) {
+				s.paletteTabs(c, field)
 			}
 			items := s.paletteItems()
 			busy, problem := s.paletteSearch.busy, s.paletteSearch.err
 			loading, empty := i18n.T("Searching messages…"), i18n.T("No threads, messages or commands match.")
+			switch s.paletteScope {
+			case "Threads":
+				empty = i18n.T("No threads match your search.")
+			case "Messages":
+				empty = i18n.T("No messages match your search.")
+				if strings.TrimSpace(s.paletteQuery) == "" {
+					empty = i18n.T("Enter a word or phrase to find messages.")
+				}
+			case "Commands":
+				empty = i18n.T("No commands match your search.")
+			case "Prompts":
+				empty = i18n.T("No matching prompts in this thread.")
+			}
 			if files {
 				busy, problem = s.fileIndexBusy, s.fileIndexErr
 				loading, empty = i18n.T("Searching files…"), i18n.T("No files match your search.")
@@ -295,14 +407,27 @@ func paletteDialog(c *ui.Context, s *Session) {
 			if problem != "" {
 				errorNote(c, problem)
 			}
-			if len(items) == 0 && !busy && problem == "" {
-				ui.Column(c).Padding(16).Children(func() {
-					faint(c, empty, 12)
-				})
-			} else if len(items) > 0 {
+			// Keep the search field and tabs stationary as results arrive.
+			_, height := c.Size()
+			listHeight := min(float32(420), max(100, height-184))
+			if files {
+				listHeight = min(listHeight, float32(len(items))*34)
+			} else if !compact(c) {
+				listHeight = min(listHeight, max(100, height-224))
+			}
+			if len(items) == 0 {
+				space := ui.Column(c).Padding(16)
+				if !files && !compact(c) {
+					space.Height(listHeight)
+				}
+				if !busy && problem == "" {
+					space.Children(func() { faint(c, empty, 12) })
+				}
+			} else {
 				s.paletteRow = min(s.paletteRow, len(items)-1)
 				s.paletteList.Key = func(i int) any { return items[i].id }
 				s.paletteList.Selected = &s.paletteRow
+				s.paletteList.KeepAccent = true
 				s.paletteList.Label = func(i int) string { return items[i].label }
 				switch {
 				case s.paletteRow < 0:
@@ -314,11 +439,6 @@ func paletteDialog(c *ui.Context, s *Session) {
 				case field.Shortcut(0, ui.KeyUp):
 					s.paletteList.Choose((s.paletteRow + len(items) - 1) % len(items))
 					s.paletteList.ScrollIntoView(s.paletteRow)
-				}
-				_, height := c.Size()
-				listHeight := min(float32(420), max(100, height-184))
-				if files {
-					listHeight = min(listHeight, float32(len(items))*34)
 				}
 				list := ui.List(c, &s.paletteList, len(items), func(i int) {
 					item := items[i]
@@ -333,7 +453,9 @@ func paletteDialog(c *ui.Context, s *Session) {
 							ui.Text(c, item.description).FontSize(11.5).TextColor(secondary).
 								SingleLine().MinWidth(0).MaxWidthPercent(45).Tooltip(item.description)
 						}
-						text(c, item.group, 11, secondary).SingleLine()
+						if item.group != "" && s.paletteScope == "" {
+							text(c, item.group, 11, secondary).SingleLine()
+						}
 					})
 					if row.RowClicked() {
 						s.runCommand(item.id)
@@ -359,6 +481,8 @@ func paletteDialog(c *ui.Context, s *Session) {
 					keycap(c, "⇧↵")
 					faint(c, i18n.T("Add to draft"), 11.5)
 				} else if !compact(c) && len(items) > 0 {
+					keycap(c, ui.ShortcutText(ui.Ctrl, ui.KeyTab))
+					faint(c, i18n.T("Switch category"), 11.5)
 					keycap(c, "↑ ↓")
 					faint(c, i18n.T("Move through lists"), 11.5)
 					keycap(c, "↵")
@@ -377,7 +501,7 @@ func paletteDialog(c *ui.Context, s *Session) {
 			})
 		})
 	})
-	if wasOpen && !s.showPalette && (s.paletteSearch.busy || s.filePicker != nil) {
+	if wasOpen && !s.showPalette && (s.paletteSearch.busy || s.filePicker != nil || s.paletteScope != "") {
 		s.closePalette()
 	}
 }

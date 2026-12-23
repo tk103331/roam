@@ -77,11 +77,20 @@ roam://pair?url=http://127.0.0.1:4870&token=...
 
 | 快捷键 | 动作 |
 | --- | --- |
-| `⌘K` | 搜索线程和命令 |
-| `⌘N` | 新建线程 |
+| `⌘K` | 搜索会话、消息、命令和提问 |
+| `⌘⇧J` | 搜索当前会话中的提问并跳到对应位置 |
+| `⌘N` | 新建会话 |
 | `⌘⇧N` | 新建项目 |
 | `⌘,` | 设置 |
 | `⌘B` | 显示或隐藏侧栏 |
+| `⌘⇧B` | 显示或隐藏右侧面板 |
+| `⌘⇧L` | 专注阅读当前会话或恢复之前的布局 |
+| `⌘L` | 聚焦消息输入框 |
+| `⌘F` / `⌘⇧F` | 在当前会话内查找 / 搜索会话 |
+| `⌘P` | 按文件名或位置快速打开文件，例如 `main.go:42` |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | 向前或向后切换命令面板分类或右侧标签页 |
+
+侧栏支持按项目和状态组合筛选，例如只看某个项目的未读会话或草稿。筛选项目后，按 `⌘N` 会在对应环境和项目中新建会话。选择「草稿」后，还能搜索未发送的文字和附件名。
 
 ## 升级到 Roam
 
@@ -215,21 +224,35 @@ UI 测试使用 MyGo 的 `ui.NewTester`。一条命令启动完整本地栈：
 
 ## 发布
 
-1. 同步版本号，确保应用、包名、下载页与更新说明一致：
+1. 同步版本号，确保应用、包名、下载页、更新说明与发布标签一致：
    - `mygo.json`（`version`）
    - `internal/app/settingsview.go`（`appVersion`）
    - `web/index.html`（安装包链接与 tag）
    - `CHANGELOG.md`（`## X.Y.Z` 段落，也是应用内显示的更新说明）
-2. 提交，打标签 `vX.Y.Z`，推送标签。
-3. [发布工作流](.github/workflows/release-mygo.yml) 在标签上运行：测试、
-   校验标签与 `mygo.json` 一致、用 `scripts/release-mygo.sh` 构建 Android、macOS 和 Windows 安装包，
-   并创建 GitHub Release，附带 `Roam-X.Y.Z-*` 产物与 `SHA256SUMS`。
+2. 提交，打标签 `vX.Y.Z`，推送标签。需要重建或发布已有标签时，可在
+   [Release Roam 工作流](.github/workflows/release-mygo.yml) 手动传入该标签。
+   `./scripts/check-release.sh vX.Y.Z` 会在构建前检查所有版本号是否一致。
+3. 工作流会运行测试、校验版本文件、用 `scripts/release-mygo.sh` 构建 Android、macOS 和
+   Windows 安装包，并创建 GitHub Release，附带 `Roam-X.Y.Z-*` 产物、`SHA256SUMS`、
+   签名更新包与 `update-<target>.json`。版本号带 `-pre` 后缀时发布为预发布版，
+   不会覆盖最新正式版。
 
 桌面端通过 MyGo 的签名更新自更新：工作流用 `MYGO_UPDATER_PRIVATE_KEY`
-（Ed25519 私钥，存在仓库 Secret 中）签名各平台的更新包，并随 Release 上传
-`update-<target>.json`。安装版在“设置 → 关于”检查并安装更新；开发构建不带
-更新源，需要重新构建。私钥只存在于本机 `~/.config/roam/update-keys/` 与
-GitHub Secret，切勿提交。
+（Ed25519 私钥，存在仓库 Secret 中）签名各平台的更新包，并在发布前确认所有桌面端
+更新清单都已上传。安装版在“设置 → 关于”检查并安装更新；开发构建不带更新源，
+需要重新构建。私钥只存在于本机 `~/.config/roam/update-keys/` 与 GitHub Secret，
+切勿提交。
+
+MyGo 依赖锁定在 `go.mod`（当前 `v0.11.1`）。Dependabot 每周检查
+`github.com/egoist/mygo` 新版本；本地更新命令：
+
+```sh
+go get github.com/egoist/mygo@latest
+go mod tidy
+go tool mygo version
+go vet ./...
+go test ./...
+```
 
 本地构建与打包：
 
@@ -249,7 +272,6 @@ GitHub Secret，切勿提交。
 - 事件保留最近约 5000 条；断线太久后需要重新取快照。
 - checkpoint 使用 `git stash create`，只覆盖 Git 项目；非 Git 项目没有 diff。
 - 删除项目会删除其线程记录和 worktree 引用，不会删除用户目录本身。
-- MyGo 仍在演进；客户端在 `go.mod` 中锁定了一个 MyGo 提交。
 - 语音听写仅在系统提供识别器时出现（macOS/iOS），其他平台没有麦克风按钮。
 - 审批目前只覆盖 Claude Code；run 结束时未回答的审批会自动拒绝。
 - 网页端由环境同源提供，地址和 token 保存在浏览器 `localStorage`。

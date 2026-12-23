@@ -6,6 +6,7 @@ package app
 
 import (
 	"log"
+	"slices"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -117,9 +118,16 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		active.openSettings()
 	}
-	interactiveSurface := active.rightOpen && (active.surface == "terminal" || active.surface == "browser")
+	interactiveSurface := active.panelVisible() && (active.surface == "terminal" || active.surface == "browser")
 	desktop := !compact(c) && !active.showPalette && !active.showSettings && !active.showNewThread
-	if desktop && active.rightOpen && len(active.tabs) > 1 {
+	if desktop && active.selected != "" && !active.rightExpanded && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyL) {
+		if !c.ShortcutRepeated() {
+			active.resumeDraft = active.composerHandle.Focused(c)
+			active.toggleFocusMode()
+		}
+		return
+	}
+	if desktop && active.panelVisible() && len(active.tabs) > 1 {
 		switch {
 		case c.Shortcut(ui.Ctrl, ui.KeyTab):
 			active.cycleSurface(1)
@@ -130,7 +138,7 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 		}
 	}
 	if desktop && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
-		if !active.sidebarOpen {
+		if !active.sidebarVisible() {
 			active.setSidebarOpen(true)
 		}
 		active.sidebarSearch.SelectAll(c)
@@ -148,6 +156,10 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 		}
 	}
 	if desktop && active.selected != "" && !active.rightExpanded && !active.panelHandle.FocusWithin(c) {
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyJ) {
+			active.openPrompts()
+			return
+		}
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			if !active.find.open {
 				active.find.returnToComposer = active.composerHandle.Focused(c)
@@ -166,7 +178,8 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 	}
 	if desktop && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) {
 		if !c.ShortcutRepeated() {
-			active.setRightOpen(!active.rightOpen)
+			active.resumeDraft = active.composerHandle.Focused(c)
+			active.setRightOpen(!active.panelVisible())
 		}
 		return
 	}
@@ -179,6 +192,10 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 			a.manager.navigateThread(1)
 			return
 		}
+	}
+	if (desktop || compact(c) && !c.FocusTakesText()) && c.Shortcut(ui.Cmd, ui.KeyN) {
+		active.newSidebarThread()
+		return
 	}
 	if c.FocusTakesText() {
 		return
@@ -195,14 +212,11 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 			}
 		}
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyN) {
-		active.openNewThread()
-	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
 		active.openNewProject()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyB) {
-		active.setSidebarOpen(!active.sidebarOpen)
+		active.setSidebarOpen(!active.sidebarVisible())
 	}
 }
 
@@ -259,6 +273,24 @@ func connectingScreen(c *ui.Context, m *Manager) {
 	m.dialogs(c)
 }
 
+// Focus mode temporarily hides both splits without changing their saved
+// visibility, widths, selected tab or the workspace card preference.
+func (s *Session) sidebarVisible() bool { return s.sidebarOpen && !s.focusMode }
+func (s *Session) panelVisible() bool   { return s.rightOpen && !s.focusMode }
+
+func (s *Session) toggleFocusMode() {
+	s.focusMode = !s.focusMode
+	s.rightExpanded = false
+	s.revealTab = s.panelVisible()
+}
+
+func (s *Session) focusModeLabel() string {
+	if s.focusMode {
+		return i18n.T("Exit focus mode")
+	}
+	return i18n.T("Focus mode")
+}
+
 // workspace is the connected layout: the sidebar and the conversation,
 // with the surfaces panel on the right when it is open.
 func (m *Manager) workspace(c *ui.Context) {
@@ -268,7 +300,7 @@ func (m *Manager) workspace(c *ui.Context) {
 		return
 	}
 	m.recordThread()
-	if a.sidebarOpen {
+	if a.sidebarVisible() {
 		width, _ := c.Size()
 		shown, _, _ := a.desktopPaneWidths(width)
 		split := ui.Split(c, &shown, func() {
@@ -291,11 +323,11 @@ func (m *Manager) workspace(c *ui.Context) {
 // mainPane is the sidebar's other side: the conversation, and the
 // surfaces panel when it is open.
 func (s *Session) mainPane(c *ui.Context) {
-	if s.rightOpen && s.rightExpanded {
+	if s.panelVisible() && s.rightExpanded {
 		rightPanel(c, s)
 		return
 	}
-	if s.rightOpen {
+	if s.panelVisible() {
 		width, _ := c.Size()
 		sidebarWidth, conversationWidth, _ := s.desktopPaneWidths(width)
 		if sidebarWidth > 0 {
@@ -331,12 +363,18 @@ func (s *Session) middleRoom(c *ui.Context) float32 {
 // desktopPaneWidths keeps responsive controls in step with the split panes.
 // Preferred widths stay saved when a smaller window temporarily limits them.
 func (s *Session) desktopPaneWidths(width float32) (sidebar, conversation, panel float32) {
-	if s.sidebarOpen {
-		sidebar = min(max(s.sidebarWidth, 220), min(360, width-480))
+	if s.sidebarVisible() {
+		limit := min(float32(360), width-480)
+		if s.panelVisible() && !s.rightExpanded {
+			// Shrink the inbox first when a 280px tool pane and a 420px
+			// conversation no longer fit beside the preferred sidebar.
+			limit = min(limit, max(220, width-702))
+		}
+		sidebar = min(max(s.sidebarWidth, 220), limit)
 		width -= sidebar + 1
 	}
 	conversation = width
-	if s.rightOpen {
+	if s.panelVisible() {
 		panel = min(max(s.rightWidth, 280), max(280, width-420))
 		conversation = max(200, width-panel-1)
 	}
@@ -496,23 +534,68 @@ func (s *Session) content(c *ui.Context) {
 // welcome is what an environment with nothing open shows.
 func welcome(c *ui.Context, s *Session) {
 	t := c.Theme()
-	message := i18n.T("Create a project to give your agent a workspace, or start a thread in one you already have.")
-	if n := len(s.projects); n > 0 {
-		message = i18n.T("You have %d %s ready. Pick a thread from the sidebar or start a fresh one.",
-			n, plural(n, i18n.T("project"), i18n.T("projects")))
-	}
-	ui.Column(c).Fill().Center().Padding(24).Children(func() {
-		ui.Column(c).MaxWidth(420).WidthPercent(100).AlignItems(ui.Center).Gap(12).
-			Padding(24).Radius(14).Border(1, t.Border).Background(t.Surface).Children(func() {
-			brandWordmark(c, 24)
-			ui.Text(c, i18n.T("Welcome to ")+s.envName()).FontSize(19).Bold().TextColor(t.Text)
-			ui.Text(c, message).FontSize(12.5).FixedLineHeight(19).TextAlign(ui.Center).TextColor(t.TextMuted)
-			ui.Row(c).Gap(8).WidthPercent(100).Children(func() {
-				ui.PrimaryButton(c, i18n.T("New thread")).Grow(1).OnClick(s.openNewThread)
-				ui.Button(c, i18n.T("New project")).Grow(1).OnClick(s.openNewProject)
+	_, height := c.Size()
+	room := s.middleRoom(c)
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().MinHeight(height - windowTitleBarHeight(c)).Center().Padding(16).Children(func() {
+			ui.Column(c).MaxWidth(440).WidthPercent(100).AlignItems(ui.Center).Gap(14).Children(func() {
+				ui.Image(c, roamMark).Size(42, 42)
+				text(c, i18n.T("Welcome to ")+s.envName(), 20, t.Text, 600).TextAlign(ui.Center).MaxLines(2)
+				if len(s.projects) == 0 {
+					text(c, i18n.T("Create a project to get started."), 13, t.TextMuted).TextAlign(ui.Center)
+					ui.PrimaryButton(c, i18n.T("New project")).MinHeight(34).OnClick(s.openNewProject)
+					return
+				}
+				ui.Row(c).Wrap().Justify(ui.Center).Gap(8).FillWidth().Children(func() {
+					ui.PrimaryButton(c, i18n.T("New thread")).MinHeight(34).OnClick(s.newSidebarThread)
+					ui.Button(c, i18n.T("New project")).MinHeight(34).OnClick(s.openNewProject)
+				})
+				recent := s.recentThreads()
+				if len(recent) == 0 {
+					return
+				}
+				ui.Column(c).FillWidth().Gap(3).Margin(12, 0, 0, 0).Children(func() {
+					text(c, i18n.T("Recent threads"), 12, t.TextMuted, 500).Margin(0, 8, 4, 8)
+					for _, thread := range recent {
+						project, _ := s.projectByID(thread.ProjectID)
+						title := thread.Title
+						if title == "" {
+							title = i18n.T("Untitled thread")
+						}
+						toolbarButton(c.Key(thread.ID), "").Label(title).Tooltip(project.Name + " · " + title).FillWidth().MinHeight(36).Gap(8).Children(func() {
+							projectTile(c, project.Name, 19)
+							text(c, title, 13, t.Text, 500).SingleLine().Grow(1).MinWidth(0)
+							if room >= 420 {
+								faint(c, project.Name, 12).MaxWidth(104).SingleLine().MinWidth(0)
+							}
+							faint(c, relativeTime(thread.UpdatedAt), 11.5).Shrink(0)
+						}).OnClick(func() { s.selectThread(thread.ID) })
+					}
+				})
 			})
 		})
 	})
+}
+
+// Live updates arrive out of order. Keep only the three newest entries
+// without sorting or changing the session's thread list on every frame.
+func (s *Session) recentThreads() []*proto.Thread {
+	recent := make([]*proto.Thread, 0, 4)
+	for i := range s.threads {
+		thread := &s.threads[i]
+		if thread.Archived || thread.Settled {
+			continue
+		}
+		at := 0
+		for at < len(recent) && !thread.UpdatedAt.After(recent[at].UpdatedAt) {
+			at++
+		}
+		if at < 3 {
+			recent = slices.Insert(recent, at, thread)
+			recent = recent[:min(3, len(recent))]
+		}
+	}
+	return recent
 }
 
 // header is the conversation's top bar: the panel toggles, the thread's
@@ -525,15 +608,16 @@ func (s *Session) header(c *ui.Context) {
 	}
 	bar := c.TitleBar()
 	left, right := float32(16), float32(16)
-	if !s.sidebarOpen {
+	if !s.sidebarVisible() {
 		left += bar.Left
 	}
-	if !s.rightOpen {
+	if !s.panelVisible() {
 		right += bar.Right
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(6).Height(windowTitleBarHeight(c)).Shrink(0).
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Height(windowTitleBarHeight(c)).Shrink(0).
+		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).
 		Padding(6, right, 6, left).DragWindow().Children(func() {
-		if !s.sidebarOpen {
+		if !s.sidebarVisible() {
 			s.sidebarToggle(c)
 		}
 		width, _ := c.Size()
@@ -544,13 +628,23 @@ func (s *Session) header(c *ui.Context) {
 		}
 		s.headerTitle(c)
 		if s.detail.Thread.ID != "" && !s.showNewThread {
+			available := room - left - right
+			if available >= 640 && !s.find.open {
+				iconBtn(c, lucide.Search(), i18n.T("Find in thread"), s.openThreadFind).KeyShortcuts(ui.Cmd, ui.KeyF).Shrink(0)
+			}
 			if !s.workspaceCardVisible(c) && s.detail.Git != nil && s.detail.Git.Repo {
 				s.branchMenuButton(c)
 			}
 			if s.workspaceCardFits(c) {
-				iconBtnSel(c, lucide.FileText(), i18n.T("Toggle workspace details"), !s.workspaceHidden, func() {
-					s.workspaceHidden = !s.workspaceHidden
-				}).Shrink(0)
+				iconBtnSel(c, lucide.FileText(), i18n.T("Toggle workspace details"), !s.workspaceHidden, s.toggleWorkspaceCard).Shrink(0)
+			}
+			showFocus := s.focusMode || available >= 520
+			if showFocus {
+				icon := lucide.Maximize()
+				if s.focusMode {
+					icon = lucide.Minimize()
+				}
+				iconBtnSel(c, icon, s.focusModeLabel(), s.focusMode, s.toggleFocusMode).Shrink(0).KeyShortcuts(ui.Cmd|ui.Shift, ui.KeyL)
 			}
 			toolbarButton(c, "").Label(i18n.T("Thread actions")).
 				Size(30, 30).Padding(0).Shrink(0).Tooltip(i18n.T("Thread actions")).Children(func() {
@@ -570,6 +664,12 @@ func (s *Session) header(c *ui.Context) {
 				if m.Item(i18n.T("Find in thread")).Shortcut(ui.Cmd, ui.KeyF).Chosen() {
 					s.openThreadFind()
 				}
+				if m.Item(i18n.T("Jump to prompt")).Shortcut(ui.Cmd|ui.Shift, ui.KeyJ).Chosen() {
+					s.openPrompts()
+				}
+				if !showFocus && m.Item(s.focusModeLabel()).Shortcut(ui.Cmd|ui.Shift, ui.KeyL).Chosen() {
+					s.toggleFocusMode()
+				}
 				if m.Item(i18n.T("Run history")).Chosen() {
 					s.openRuns()
 				}
@@ -588,9 +688,9 @@ func (s *Session) header(c *ui.Context) {
 			ui.Icon(c, lucide.PanelRight()).FontSize(16)
 		})
 		if right.Clicked() {
-			s.setRightOpen(!s.rightOpen)
+			s.setRightOpen(!s.panelVisible())
 		}
-		if s.rightOpen {
+		if s.panelVisible() {
 			right.Background(t.SurfaceHover)
 		}
 	})

@@ -167,14 +167,21 @@ func (s *Session) toolOutput(m proto.Message) string {
 // Scroll the virtual list to the turn first. Once it has built that row,
 // reveal the specific message, which may be far down a long turn.
 func (s *Session) revealMatch(groups []turnGroup) {
-	id := s.find.current()
-	if !s.find.reveal || id == "" {
+	id := s.promptTarget
+	if id == "" && s.find.reveal {
+		id = s.find.current()
+	}
+	if id == "" {
 		return
 	}
 	for i, group := range groups {
 		for _, m := range group.Messages {
 			if m.ID != id {
 				continue
+			}
+			if id == s.promptTarget {
+				s.transcriptState().ScrollTo(i, ui.Start)
+				return
 			}
 			if m.Role == proto.RoleAssistant {
 				content := splitTurn(group.Messages, s.turnRunning(group))
@@ -189,4 +196,6 @@ func (s *Session) revealMatch(groups []turnGroup) {
 			return
 		}
 	}
+	// A message may have been removed while the prompt list was open.
+	s.promptTarget = ""
 }

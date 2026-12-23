@@ -44,6 +44,7 @@ type promptArgsState struct {
 
 func (s *Session) selectThread(id string) {
 	s.rightExpanded = false
+	s.focusMode = false
 	if id == s.selected {
 		s.loadDetail(id)
 		return
@@ -60,7 +61,7 @@ func (s *Session) selectThread(id string) {
 	}
 	s.selected = id
 	s.find = threadFind{}
-	s.focusDraftEnd = false
+	s.focusDraftEnd, s.resumeDraft = false, false
 	s.resetTerminals()
 	s.mobileSurface = ""
 	s.attachments = append([]proto.Attachment(nil), s.attachmentDrafts[id]...)
@@ -128,6 +129,10 @@ func (s *Session) selectThread(id string) {
 // The Key closure holds the entire transcript. Keep only the list's measured
 // position when leaving, and let FollowEnd start fresh for readers at the end.
 func (s *Session) leaveTranscript() {
+	s.promptTarget = ""
+	if s.paletteScope == "Prompts" {
+		s.closePalette()
+	}
 	if list := s.transcriptByID[s.selected]; list != nil {
 		list.Key = nil
 		if list.AtEnd() {

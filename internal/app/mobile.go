@@ -193,18 +193,7 @@ func (s *Session) mobileThreadGreeting(c *ui.Context, roomy bool) bool {
 			return
 		}
 		ui.Row(c).Gap(8).Margin(16, 0, 0, 0).MaxWidthPercent(100).Children(func() {
-			starter := func(icon *ui.SVG, label, prompt string) {
-				b := toolbarButton(c, "").Label(label).MinHeight(44).MinWidth(0).Padding(6, 11).Gap(6).Radius(22).
-					Border(1, t.Border).Children(func() {
-					ui.Icon(c, icon).FontSize(15).TextColor(t.TextMuted).Shrink(0)
-					text(c, label, 12.5, t.Text, 500).SingleLine().MinWidth(0)
-				})
-				if b.Clicked() {
-					s.newThreadPrompt, focus = prompt, true
-				}
-			}
-			starter(lucide.FolderOpen(), i18n.T("Explore project"), i18n.T("Explain how this project is organized and where to start reading the code."))
-			starter(lucide.Lightbulb(), i18n.T("Plan a feature"), i18n.T("Help me plan this feature: "))
+			focus = s.threadStarters(c)
 		})
 	})
 	return focus

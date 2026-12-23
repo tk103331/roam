@@ -107,6 +107,69 @@ func TestUIDesktopSidebarSearchKeys(t *testing.T) {
 	}
 }
 
+func TestUIDesktopPromptNavigation(t *testing.T) {
+	tester, s := composerControlsEnv(t)
+	tt := ui.NewTester((&clientApp{manager: tester.manager}).root, 900, 600)
+	tester.tt = tt
+	s.draft = "继续编辑"
+	for i := 0; i < 65; i++ {
+		id := fmt.Sprintf("run%d", i)
+		s.messages = append(s.messages,
+			proto.Message{ID: "q" + id, RunID: id, Role: proto.RoleUser, Kind: proto.KindText, Content: fmt.Sprintf("提问 %d", i)},
+			proto.Message{ID: "a" + id, RunID: id, Role: proto.RoleAssistant, Kind: proto.KindText, Content: "提问的回复"})
+	}
+	s.messages = append(s.messages, proto.Message{ID: "file", Role: proto.RoleUser, Attachments: []proto.Attachment{{Name: "log.txt"}}})
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyL)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyJ)
+	tt.Frame()
+	items := s.paletteItems()
+	if !s.showPalette || len(items) != 66 || items[0].label != "log.txt" || items[1].label != "提问 64" {
+		t.Fatalf("prompt picker did not list user messages newest first: %v", tt.Texts())
+	}
+	tt.Type("提问 3")
+	tt.Frame()
+	if s.paletteSearch.busy || len(s.paletteItems()) != 11 {
+		t.Fatal("prompt search should filter locally")
+	}
+	tt.Key(0, ui.KeyUp)
+	tt.Key(0, ui.KeyEnter)
+	tester.wait(t, 3*time.Second, func() bool {
+		box, ok := tt.Find("提问 3")
+		return !s.showPalette && ok && box.Y > 40 && box.Y+box.H < 450
+	}, "chosen prompt to be visible in the conversation")
+	if s.find.open || s.draft != "继续编辑" || s.transcriptState().AtEnd() {
+		t.Fatal("jumping to an earlier prompt changed the draft, opened Find or followed new messages")
+	}
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Type("提问")
+	if err := tt.Click(i18n.T("Commands")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if s.paletteQuery != "提问" || s.paletteSearch.busy || len(s.paletteSearch.hits) != 0 || !tt.Focused(i18n.T("Search commands")) {
+		t.Fatal("switching to commands did not preserve the focused query or cancel message search")
+	}
+	if err := tt.Click(i18n.T("Prompts")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(" 42")
+	tt.Frame()
+	if items := s.paletteItems(); len(items) != 1 || items[0].id != "prompt:qrun42" {
+		t.Fatalf("changing scope lost the query or the focused search field: %q", s.paletteQuery)
+	}
+	tt.Key(ui.Ctrl, ui.KeyTab)
+	tt.Frame()
+	if s.paletteScope != "" || s.paletteQuery != "提问 42" {
+		t.Fatal("Ctrl+Tab did not wrap back to all results")
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyTab)
+	tt.Frame()
+	if s.paletteScope != "Prompts" || s.paletteSearch.busy || !tt.Focused(i18n.T("Search commands")) {
+		t.Fatal("reverse tab lost the prompt filter or focus")
+	}
+}
+
 func TestUIPaletteOpensTool(t *testing.T) {
 	tester, s := composerControlsEnv(t)
 	s.openPalette()

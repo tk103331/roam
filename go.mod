@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/coder/websocket v1.8.15
-	github.com/egoist/mygo v0.10.1-0.20261119113012-61ea5567ab14
+	github.com/egoist/mygo v0.11.1
 	github.com/hashicorp/yamux v0.1.2
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/pelletier/go-toml/v2 v2.4.3

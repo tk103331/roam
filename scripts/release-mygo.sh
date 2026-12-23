@@ -66,7 +66,7 @@ zip_dir "$out/windows-amd64" "$prefix-windows_x64.zip"
 zip_dir "$out/windows-arm64" "$prefix-windows_arm64.zip"
 
 cd "$release"
-shasum -a 256 ./Roam-"${version}"-* > SHA256SUMS
+shasum -a 256 Roam-"${version}"-* > SHA256SUMS
 cd ..
 echo "release ready in $release:"
 ls -la "$release"
