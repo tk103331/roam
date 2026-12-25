@@ -423,9 +423,7 @@ func (s *Session) threadControls(c *ui.Context) {
 	room := s.middleRoom(c)
 	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(2).Children(func() {
 		modelButton := toolbarButton(c, "").Label(i18n.T("Choose model: ") + modelLabel).MinWidth(0).Children(func() {
-			if room >= 360 {
-				ui.Icon(c, lucide.Cpu()).FontSize(13)
-			}
+			providerIcon(c, s.displayProvider(thread.Provider), 15)
 			ui.Text(c, shortModel(modelLabel)).FontSize(12.5).FontWeight(500).TextColor(t.Text).SingleLine().MinWidth(0).MaxWidth(150)
 			ui.Icon(c, lucide.ChevronDown()).FontSize(10).Shrink(0)
 		}).Tooltip(modelLabel)

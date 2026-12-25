@@ -53,6 +53,9 @@ func TestConversationJumpToLatestButton(t *testing.T) {
 	if button.Bounds.W < 44 || button.Bounds.H < 44 {
 		t.Fatalf("the jump button is too small to tap: %+v", button.Bounds)
 	}
+	if button.Bounds.X+button.Bounds.W/2 != 390/2 {
+		t.Fatalf("the jump button is not centered in the transcript: %+v", button.Bounds)
+	}
 	if button.Bounds.X < 0 || button.Bounds.Y < 0 || button.Bounds.X+button.Bounds.W > 390 || button.Bounds.Y+button.Bounds.H > 640 {
 		t.Fatalf("the jump button is outside the window: %+v", button.Bounds)
 	}

@@ -391,8 +391,9 @@ func (s *Session) sideChatSurface(c *ui.Context) {
 			ui.TextArea(c, &s.sideDraft).Label(i18n.T("Side question")).
 				Placeholder(i18n.T("Ask a side question…")).Lines(1, 6)
 			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-				modelButton := ui.Button(c, "").Label(i18n.T("Side chat model")).Children(func() {
-					ui.Text(c, shortModel(thread.Model)).FontSize(10.5).TextColor(t.TextMuted).SingleLine().MaxWidth(140)
+				modelButton := ui.Button(c, "").Label(i18n.T("Side chat model")).Gap(4).MinWidth(0).Children(func() {
+					providerIcon(c, s.displayProvider(thread.Provider), 14)
+					ui.Text(c, shortModel(thread.Model)).FontSize(10.5).TextColor(t.TextMuted).SingleLine().MinWidth(0).MaxWidth(122)
 				})
 				s.modelPicker(c, modelButton, thread.Provider, thread.Model, s.setSideModel)
 				s.configOptions(c, []configOption{s.sideChatPermissionOption(thread)})

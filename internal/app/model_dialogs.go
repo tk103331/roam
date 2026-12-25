@@ -881,6 +881,7 @@ func (s *Session) browseProject() {
 // cannot see for itself.
 func (s *Session) openDirs() {
 	path := strings.TrimSpace(s.newProjectPath)
+	s.showHiddenDirs = false
 	s.showDirs = true
 	s.loadDirs(path)
 }

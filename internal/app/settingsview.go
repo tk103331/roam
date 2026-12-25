@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	appVersion     = "0.2.0"
-	appBuildNumber = "115"
+	appVersion     = "0.2.1"
+	appBuildNumber = "116"
 )
 
 func mygoVersion() string {
@@ -99,11 +99,11 @@ func (s *Session) settingsProviders(c *ui.Context) {
 				}
 				ui.Column(c).Gap(5).Padding(8, 10).Radius(8).Background(t.Surface).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-						ui.Column(c).Gap(1).MinWidth(0).Children(func() {
+						providerIcon(c, provider, 22)
+						ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
 							ui.Text(c, provider.Name).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
-							faint(c, provider.ID, 10.5)
+							faint(c, provider.ID, 10.5).SingleLine()
 						})
-						ui.Spacer(c)
 						ui.Column(c).Padding(2, 7).Radius(5).Background(color.Alpha(0.12)).Children(func() {
 							ui.Text(c, status).FontSize(10).FontWeight(600).TextColor(color).SingleLine()
 						})
@@ -257,7 +257,9 @@ func (s *Session) settingsUsage(c *ui.Context) {
 					provider := provider
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(5, 6).Radius(6).
 						Background(t.Surface).Children(func() {
-						ui.Text(c, provider.Provider).FontSize(11.5).FontWeight(500).
+						p := target.displayProvider(provider.Provider)
+						providerIcon(c, p, 16)
+						ui.Text(c, p.Name).FontSize(11.5).FontWeight(500).
 							TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
 						ui.Text(c, i18n.T("%d runs", provider.Runs)).FontSize(10.5).TextColor(t.TextMuted)
 						ui.Text(c, humanTokens(provider.Tokens)+i18n.T(" tokens")).FontSize(10.5).TextColor(t.TextMuted)
@@ -363,6 +365,9 @@ func (s *Session) settingsAbout(c *ui.Context) {
 	target := s.localSettingsTarget()
 	ui.Column(c).Gap(8).Children(func() {
 		settingsSectionTitle(c, i18n.T("About Roam"), i18n.T("Client and local environment build information."))
+		if s.manager != nil {
+			s.manager.updateCard(c)
+		}
 		aboutCard(c, 4, func() {
 			aboutRow(c, i18n.T("Client"), i18n.T("Roam ")+appVersion)
 			aboutRow(c, i18n.T("Build"), appBuildNumber)
@@ -396,7 +401,6 @@ func (s *Session) settingsAbout(c *ui.Context) {
 					FontSize(11.5).TextColor(t.TextMuted)
 			}
 		})
-		s.updateCard(c)
 		ui.Text(c, i18n.T("Remote environments are managed under Environments. This page reports only the client and the Roam server running on this machine.")).
 			FontSize(11).FixedLineHeight(16).TextColor(t.TextMuted).MaxLines(4)
 		if s.manager != nil {

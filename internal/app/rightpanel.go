@@ -68,31 +68,33 @@ func rightPanel(c *ui.Context, s *Session) {
 	if secondRow {
 		stripWidth = panel - 16
 	}
-	if len(s.tabs) > 1 {
+	tabs := s.panelTabs()
+	if len(tabs) > 1 {
 		stripWidth -= 34 // tab menu
 	}
 	labelWidth := float32(145)
 	if !s.rightExpanded {
 		labelWidth = min(labelWidth, max(36, stripWidth-62))
 	}
+	compactTerminals := !s.rightExpanded && s.openTerminalCount() > 1 && stripWidth < 260
 	activeOnly := !s.rightExpanded && (stripWidth < 180 || len(s.fileTabs) > 0 && stripWidth < 260)
 	tabStrip := func() {
 		ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-				tabs := s.tabs
 				if len(tabs) == 0 {
 					text(c, i18n.T("Surfaces"), 13, t.TextMuted, 500).MarginStart(6)
 				}
-				for _, name := range tabs {
-					name := name
-					selected := name == s.surface
+				for _, item := range tabs {
+					name := item.surface
+					selected := item.selected(s)
 					// Use the tab menu for overflow rather than leaving a
 					// detached close button beside the active document.
-					if !selected && activeOnly {
+					shortTerminal := compactTerminals && item.term.ID != ""
+					if !selected && activeOnly && !(shortTerminal && s.surface == "terminal") {
 						continue
 					}
-					title := s.surfaceTitle(name)
-					tab := ui.Row(c.Key(name)).AlignItems(ui.Center).Gap(0).Padding(0, 3, 0, 0).
+					title := item.title(s)
+					tab := ui.Row(c.Key(item.key())).AlignItems(ui.Center).Gap(0).Padding(0, 3, 0, 0).
 						Radius(7).Shrink(0).Children(func() {
 						b := toolbarButton(c, "").Label(title).Children(func() {
 							color := t.TextMuted
@@ -100,14 +102,23 @@ func rightPanel(c *ui.Context, s *Session) {
 								color = t.Text
 							}
 							ui.Icon(c, s.surfaceIcon(name)).FontSize(12).TextColor(color)
-							ui.Text(c, title).FontSize(12).TextColor(color).SingleLine().MaxWidth(labelWidth)
+							label := title
+							if shortTerminal {
+								label = strconv.Itoa(item.number)
+							}
+							ui.Text(c, label).FontSize(12).TextColor(color).SingleLine().MaxWidth(labelWidth)
 						})
+						if shortTerminal {
+							b.Padding(5, 4).Gap(4)
+						}
 						if doc := s.fileTabs[name]; doc != nil {
 							b.Tooltip(doc.file.Path).ContextMenu(s.fileTabMenu(name))
+						} else if item.term.ID != "" {
+							b.Tooltip(title + "\n" + item.term.Cwd).ContextMenu(item.terminalMenu(s))
 						}
-						b.OnClick(func() { s.openSurface(name) })
+						b.OnClick(func() { item.open(s) })
 						iconBtn(c, lucide.X(), i18n.T("Close ")+title, func() {
-							s.closeSurface(name)
+							item.close(s)
 						}).Size(22, 22).MinHeight(0).Radius(5)
 					})
 					if selected {
@@ -120,15 +131,15 @@ func rightPanel(c *ui.Context, s *Session) {
 				}
 			})
 		})
-		if len(s.tabs) > 1 {
+		if len(tabs) > 1 {
 			iconBtn(c, lucide.ChevronDown(), i18n.T("Open tabs"), nil).PopoverMenuButton(func(m *ui.Menu) {
-				for _, name := range s.tabs {
-					label := s.surfaceTitle(name)
-					if tab := s.fileTabs[name]; tab != nil {
+				for _, item := range tabs {
+					label := item.title(s)
+					if tab := s.fileTabs[item.surface]; tab != nil {
 						label = tab.file.Path
 					}
-					if m.Item(label).Checked(name == s.surface).Chosen() {
-						s.openSurface(name)
+					if m.Item(label).Checked(item.selected(s)).Chosen() {
+						item.open(s)
 					}
 				}
 			})
@@ -147,6 +158,7 @@ func rightPanel(c *ui.Context, s *Session) {
 				tabStrip()
 			}
 			iconBtn(c, lucide.Plus(), i18n.T("Add surface"), nil).PopoverMenuButton(func(m *ui.Menu) {
+				s.addTerminalItems(m)
 				for _, shortcut := range desktopSurfaceShortcuts {
 					if shortcut.name == s.surface {
 						continue
@@ -708,44 +720,6 @@ func (s *Session) showFilePatch(path string) {
 	s.loadDiff(s.selected, "")
 }
 
-func (s *Session) terminalToolbar(c *ui.Context) {
-	label := func(i int, term proto.TerminalSession) string {
-		title := i18n.T("Terminal %d", i+1)
-		if term.Exited || s.terminalHub.exited(term.ID) {
-			title += " · " + i18n.T("Shell exited")
-		}
-		return title
-	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(0, 8).Gap(4).Children(func() {
-		toolbarButton(c, "").Label(i18n.T("Switch terminal")).Disabled(s.terminalBusy).
-			Grow(1).MinWidth(0).Children(func() {
-			for i, term := range s.terminals {
-				if term.ID == s.terminalSession.ID {
-					text(c, label(i, term), 12, c.Theme().Text).SingleLine().MinWidth(0).Tooltip(term.Cwd)
-					break
-				}
-			}
-			ui.Icon(c, lucide.ChevronDown()).FontSize(13)
-		}).PopoverMenuButton(func(m *ui.Menu) {
-			for i, term := range s.terminals {
-				if m.Item(label(i, term)).Checked(term.ID == s.terminalSession.ID).Chosen() {
-					s.terminalSession = term
-					s.terminalErr = ""
-				}
-			}
-			m.Separator()
-			end := i18n.T("End shell")
-			if s.terminalSession.Exited || s.terminalHub.exited(s.terminalSession.ID) {
-				end = i18n.T("Remove exited terminal")
-			}
-			if m.Item(end).Chosen() {
-				s.endTerminal(false)
-			}
-		})
-		iconBtn(c, lucide.Plus(), i18n.T("New terminal"), s.newTerminal).Disabled(s.terminalBusy)
-	})
-}
-
 // terminalSurface shows the thread's shell, drawn by the terminal
 // plugin.
 func (s *Session) terminalSurface(c *ui.Context) {
@@ -756,9 +730,6 @@ func (s *Session) terminalSurface(c *ui.Context) {
 		return
 	}
 	ui.Column(c).Fill().Children(func() {
-		if !compact(c) && s.terminalSession.ID != "" {
-			s.terminalToolbar(c)
-		}
 		session := s.terminalSession
 		if s.terminalErr != "" {
 			ui.Text(c, s.terminalErr).FontSize(11.5).TextColor(c.Theme().Danger).MaxLines(3).Padding(6, 10)

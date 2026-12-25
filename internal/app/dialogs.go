@@ -554,7 +554,7 @@ func runsDialog(c *ui.Context, s *Session) {
 				for _, run := range s.detail.Runs {
 					run := run
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(6, 8).Radius(6).Children(func() {
-						ui.Icon(c, lucide.Clock()).FontSize(13).TextColor(t.TextMuted)
+						providerIcon(c, s.displayProvider(run.Provider), 15).Tooltip(run.Provider)
 						ui.Text(c, run.StartedAt.Local().Format("Jan 2 15:04")).FontSize(12).TextColor(t.Text).SingleLine()
 						ui.Text(c, runModelLabel(run)).FontSize(11).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
 						ui.Button(c, i18n.T("Diff")).MinHeight(controlMinHeight(c)).OnClick(func() {
@@ -822,7 +822,10 @@ func dirsDialog(c *ui.Context, s *Session) {
 	modal(c, &s.showDirs, func() {
 		t := c.Theme()
 		dialogPanel(c, 520).Children(func() {
-			text(c, i18n.T("Choose a folder"), 16, t.Text, 600)
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Wrap().Gap(6).Children(func() {
+				text(c, i18n.T("Choose a folder"), 16, t.Text, 600).Shrink(0)
+				ui.Checkbox(c, &s.showHiddenDirs, i18n.T("Show hidden folders")).MinHeight(controlMinHeight(c))
+			})
 			s.dirsBreadcrumb(c)
 			if s.dirsBusy {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -832,7 +835,7 @@ func dirsDialog(c *ui.Context, s *Session) {
 			if s.dirsErr != "" {
 				errorNote(c, s.dirsErr)
 			}
-			ui.Scroll(c).MaxHeight(320).Gap(2).Children(func() {
+			ui.Scroll(c.Key(s.showHiddenDirs)).MaxHeight(320).Gap(2).Children(func() {
 				if s.dirs.Parent != "" {
 					parentRow := clickableRow(c, i18n.T("Parent folder"), func() {
 						ui.Icon(c, lucide.ArrowLeft()).FontSize(13).TextColor(t.TextMuted)
@@ -843,6 +846,9 @@ func dirsDialog(c *ui.Context, s *Session) {
 					}
 				}
 				for _, entry := range s.dirs.Entries {
+					if !s.showHiddenDirs && strings.HasPrefix(entry.Name, ".") {
+						continue
+					}
 					entry := entry
 					entryRow := clickableRow(c, entry.Name, func() {
 						ui.Icon(c, lucide.Folder()).FontSize(13).TextColor(t.TextMuted)
@@ -1147,16 +1153,24 @@ func (s *Session) settingsSectionView(c *ui.Context) {
 
 // settingsGeneral edits the environment's title and defaults.
 func (s *Session) settingsGeneral(c *ui.Context) {
-	draft := s.settingsDraft
+	fallback := s.defaultEnvironmentTitle()
 	ui.Column(c).Gap(12).Children(func() {
 		settingsSectionTitle(c, i18n.T("General"), i18n.T("The environment's name and defaults for new threads."))
 		ui.Field(c, i18n.T("Environment title"), func() {
-			ui.TextInput(c, &draft.Title).Placeholder("Roam").MinHeight(controlMinHeight(c))
+			ui.TextInput(c.Key(s.profile.ID), &s.settingsTitle).Placeholder(fallback).MinHeight(controlMinHeight(c))
 		})
 		save := ui.PrimaryButton(c, i18n.T("Save")).MinHeight(controlMinHeight(c))
 		if save.Clicked() {
-			s.settingsDraft = draft
-			s.saveSettings(draft)
+			title := strings.TrimSpace(s.settingsTitle)
+			// Keep the automatic name dynamic if the host is renamed later.
+			if isDefaultEnvironmentTitle(title) || title == fallback {
+				title = proto.DefaultSettings().Title
+				s.settingsTitle = fallback
+			} else {
+				s.settingsTitle = title
+			}
+			s.settingsDraft.Title = title
+			s.saveSettings(s.settingsDraft)
 		}
 	})
 }

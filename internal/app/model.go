@@ -198,7 +198,6 @@ type Session struct {
 	focusNewThread        bool
 	newThreadVisited      map[*Session]bool
 	showDiff              bool
-	updates               updateState
 	mobileCommitOpen      bool
 	mobileCommitNewBranch bool
 	mobileCommitFiles     []string
@@ -250,16 +249,17 @@ type Session struct {
 	projectBusy      bool
 
 	// folders on the connected environment's machine
-	showDirs   bool
-	dirs       proto.HostDirs
-	dirsBusy   bool
-	dirsErr    string
-	dirsSeq    int
-	showNewDir bool
-	newDirName string
-	newDirBusy bool
-	newDirErr  string
-	newDirSeq  int
+	showDirs       bool
+	showHiddenDirs bool
+	dirs           proto.HostDirs
+	dirsBusy       bool
+	dirsErr        string
+	dirsSeq        int
+	showNewDir     bool
+	newDirName     string
+	newDirBusy     bool
+	newDirErr      string
+	newDirSeq      int
 
 	newThreadTitle        string
 	newThreadProv         string
@@ -328,12 +328,13 @@ type Session struct {
 	browserNote     string
 	browserWeb      *mygo.WebView
 
-	terminalSession proto.TerminalSession
-	terminals       []proto.TerminalSession
-	terminalBusy    bool
-	terminalSeq     uint64
-	terminalErr     string
-	terminalHub     *terminalHub
+	terminalSession   proto.TerminalSession
+	terminals         []proto.TerminalSession
+	detachedTerminals map[string]bool
+	terminalBusy      bool
+	terminalSeq       uint64
+	terminalErr       string
+	terminalHub       *terminalHub
 
 	// draftSave etc. keep values the view asks for between frames.
 

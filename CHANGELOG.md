@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.2.1
+
+- Desktop installations that support signed updates check at launch and every six hours. Open the workspace reminder to review and install an update, or dismiss it for the rest of the session.
+- Hover over a desktop thread to see its summary, project, environment, branch, worktree, model, provider and running terminal count.
+- Each desktop terminal now has a tab in the tools panel. Closing a tab disconnects the terminal and leaves its shell running. Use the tab menu to end the shell.
+- Color-coded project initials, provider icons and hostname-based environment names make it easier to distinguish threads across machines. Clear a custom environment name to restore the hostname.
+- The folder picker can show hidden directories. The jump-to-latest button now stays centered above the composer as panels open and close.
+
 ## 0.2.0
 
 - Open multiple files in desktop tabs, jump from messages and diffs to a line or column, and use `Cmd+P` on macOS or `Ctrl+P` elsewhere to open a file by name or location. Each tab keeps its reading position.

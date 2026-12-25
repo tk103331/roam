@@ -34,7 +34,7 @@ func (s *Session) mobileProjectsPage(c *ui.Context) {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Padding(4, 8, 4, 0).
 						Radius(12).Background(t.Surface).Children(func() {
 						row := clickableRow(c, project.Name, func() {
-							ui.Icon(c, lucide.Folder()).FontSize(20).TextColor(t.TextMuted)
+							projectTile(c, project.Name, 28)
 							ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 								text(c, project.Name, 14, t.Text, 500).SingleLine().MinWidth(0)
 								text(c, project.Path, 11, t.TextMuted).SingleLine().MinWidth(0).Tooltip(project.Path)

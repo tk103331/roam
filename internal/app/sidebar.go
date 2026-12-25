@@ -198,7 +198,7 @@ func sidebar(c *ui.Context, s *Session) {
 				Background(t.Accent.Alpha(0.08)).Children(func() {
 				label := ""
 				if owner != nil {
-					projectTile(c, project.Name, 15)
+					projectTile(c, project.Name, 18)
 					label = project.Name
 					if len(s.inboxSessions()) > 1 {
 						label += " · " + owner.envName()
@@ -517,7 +517,7 @@ func (s *Session) threadRow(c *ui.Context, entry inboxThread) {
 				ui.Icon(c, lucide.Archive()).FontSize(11).TextColor(t.TextMuted)
 			}
 			label := ui.Text(c, title).FontSize(13.5).FontWeight(500).TextColor(titleColor).
-				SingleLine().Grow(1).MinWidth(0).Tooltip(title)
+				SingleLine().Grow(1).MinWidth(0)
 			if selected || owner.threadUnread(thread) {
 				label.FontWeight(600).TextColor(t.Text)
 			}
@@ -528,18 +528,16 @@ func (s *Session) threadRow(c *ui.Context, entry inboxThread) {
 		})
 		ui.Row(c).AlignItems(ui.Center).Gap(5).FillWidth().MinWidth(0).Children(func() {
 			if project := strings.TrimSpace(entry.project); project != "" {
-				projectTile(c, project, 15)
-				text(c, project, 11.5, t.TextMuted, 500).SingleLine().MinWidth(0).MaxWidthPercent(45).Tooltip(project)
+				projectTile(c, project, 18)
+				text(c, project, 11.5, t.TextMuted, 500).SingleLine().MinWidth(0).MaxWidthPercent(45)
 				faint(c, "·", 11)
 			}
 			if thread.WorktreePath != "" {
-				ui.Icon(c, lucide.GitBranch()).FontSize(11).TextColor(t.TextMuted).Tooltip(thread.WorktreePath)
+				ui.Icon(c, lucide.GitBranch()).FontSize(11).TextColor(t.TextMuted)
 			}
-			env := projectEnvironmentLabel(owner)
-			tip := strings.TrimSpace(env + "\n" + oneLine(thread.Summary, 120))
-			faint(c, env, 11.5).SingleLine().Grow(1).MinWidth(0).Tooltip(tip)
+			faint(c, projectEnvironmentLabel(owner), 11.5).SingleLine().Grow(1).MinWidth(0)
 			if thread.Provider != "" {
-				ui.Icon(c, lucide.Bot()).FontSize(13).TextColor(t.TextMuted).Tooltip(thread.Provider).Shrink(0)
+				providerIcon(c, owner.displayProvider(thread.Provider), 14)
 			}
 		})
 		draft := strings.TrimSpace(owner.draftFor(thread.ID))
@@ -559,6 +557,7 @@ func (s *Session) threadRow(c *ui.Context, entry inboxThread) {
 	row.ContextMenu(func(m *ui.Menu) {
 		owner.threadMenu(m, thread)
 	})
+	entry.threadTooltip(c, row, title)
 }
 
 // threadMenu is a thread row's actions.

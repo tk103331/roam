@@ -7,10 +7,54 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/tk103331/roam/internal/client"
 	"github.com/tk103331/roam/internal/i18n"
 	"github.com/tk103331/roam/internal/proto"
 )
+
+func TestUIEnvironmentTitleUsesServerHostname(t *testing.T) {
+	srv, ts, cfg := startEnv(t)
+	srv.Hostname = "build-mac"
+	tester, session := startAppAt(t, ts, cfg, 1100, 760, nil)
+	tester.wait(t, 10*time.Second, func() bool { return session.connected }, "connect")
+	field := i18n.T("Environment title")
+	checkTitle := func(want string) {
+		t.Helper()
+		session.openSettings()
+		tester.pump()
+		if input, ok := tester.tt.AccessByRole(ui.RoleTextField, field); !ok || input.Value != want {
+			t.Fatalf("environment title = %q, want %q (present=%v)", input.Value, want, ok)
+		}
+	}
+	edit := func(title, want string) {
+		t.Helper()
+		if err := tester.tt.Click(field); err != nil {
+			t.Fatal(err)
+		}
+		tester.tt.Key(ui.Cmd, ui.KeyA)
+		if title == "" {
+			tester.tt.Key(0, ui.KeyBackspace)
+		} else {
+			tester.tt.Type(title)
+		}
+		tester.pump()
+		if err := tester.tt.Click(i18n.T("Save")); err != nil {
+			t.Fatal(err)
+		}
+		tester.wait(t, 5*time.Second, func() bool {
+			return srv.Service.Settings(t.Context()).Title == want
+		}, "save environment title")
+		session.closeSettings()
+		tester.pump()
+	}
+	checkTitle("build-mac")
+	edit("Build machine", "Build machine")
+	checkTitle("Build machine")
+	edit("", proto.DefaultSettings().Title)
+	checkTitle("build-mac")
+}
 
 // TestUIEnvironmentCredentialsAndAlias opens the environments section of
 // the settings and uses its entries: the name an environment carries and

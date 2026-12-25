@@ -259,9 +259,12 @@ script or IDE, and `ROAM_CLIENT_DATA` for an isolated client data directory.
 The desktop apps update themselves through MyGo's signed updates: the workflow
 signs each platform's update archive with `MYGO_UPDATER_PRIVATE_KEY` (an Ed25519
 key kept in the repository secrets) and verifies that all desktop update
-manifests are present before publishing. Installed apps check and install
-updates under Settings → About; development builds carry no update feed and
-update by rebuilding. The private key lives only in `~/.config/roam/update-keys/`
+manifests are present before publishing. Desktop installations that support
+self-updates check at launch and every six hours. Select **View update** in the
+workspace banner to review the release notes and choose whether to install.
+Dismissing the banner hides that version until you restart Roam. You can still
+check and install updates under **Settings → About**. Development builds carry
+no update feed and update by rebuilding. The private key lives only in `~/.config/roam/update-keys/`
 on the machine that made it and in the GitHub secret; never commit it.
 
 MyGo itself is pinned in `go.mod` (currently `v0.11.1`). Dependabot checks

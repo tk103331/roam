@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/tk103331/roam/internal/i18n"
@@ -76,6 +77,16 @@ func TestUILayoutSnapshots(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			saveProviderMenu := func() {
+				t.Helper()
+				if err := tester.tt.Click(i18n.T("Agent") + " " + session.newThreadAgentLabel()); err != nil {
+					t.Fatal(err)
+				}
+				tester.pump()
+				save("provider-menu")
+				tester.tt.Key(0, ui.KeyEscape)
+				tester.pump()
+			}
 			if size.w < 760 {
 				tester.tt.SetPreferences(ui.Preferences{Pointer: ui.PointerCoarse, NoHover: true, NoAnyHover: true})
 			} else {
@@ -91,7 +102,27 @@ func TestUILayoutSnapshots(t *testing.T) {
 				t.Fatalf("user message is not one line high: %+v", body)
 			}
 			save("conversation")
+			saveUpdate := func() {
+				lang := i18n.Current()
+				i18n.Set(i18n.Chinese)
+				tester.manager.updates.available = &mygo.Update{Version: "0.3.0"}
+				tester.pump()
+				save("update")
+				tester.manager.updates.available = nil
+				i18n.Set(lang)
+				tester.pump()
+			}
 			if size.w >= 760 {
+				saveUpdate()
+				row, ok := tester.tt.Find(thread.Title)
+				if !ok {
+					t.Fatal("missing sidebar thread")
+				}
+				tester.tt.Move(row.X+6, row.Y+6)
+				tester.tt.Advance(time.Second)
+				tester.pump()
+				save("thread-hover")
+				tester.tt.Move(0, 0)
 				tester.tt.Key(ui.Cmd|ui.Shift, ui.KeyL)
 				tester.pump()
 				save("focus")
@@ -147,10 +178,20 @@ func TestUILayoutSnapshots(t *testing.T) {
 					t.Fatal("new thread action is missing")
 				}
 				save("new-thread")
+				saveProviderMenu()
 				lang := i18n.Current()
 				i18n.Set(i18n.Chinese)
 				tester.pump()
 				save("new-thread-zh")
+				// Include two projects with the same initials and a full-width pair.
+				session.projects = []proto.Project{
+					{ID: project.ID, Name: "数据平台"},
+					{ID: "server", Name: "Roam Server"},
+					{ID: "studio", Name: "Roam Studio"},
+					{ID: "demo", Name: "Demo"},
+				}
+				tester.pump()
+				save("project-icons")
 				i18n.Set(lang)
 			} else {
 				session.openMobileSurface("files")
@@ -160,6 +201,7 @@ func TestUILayoutSnapshots(t *testing.T) {
 				session.selected, session.mobilePage = "", "threads"
 				tester.pump()
 				save("inbox")
+				saveUpdate()
 				if err := tester.tt.Click(i18n.T("Search threads")); err != nil {
 					t.Fatal(err)
 				}
@@ -182,6 +224,7 @@ func TestUILayoutSnapshots(t *testing.T) {
 				session.openNewThreadIn(project.ID)
 				tester.wait(t, 15*time.Second, func() bool { return !session.newThreadBranchesBusy }, "branches")
 				save("new-thread")
+				saveProviderMenu()
 				lang := i18n.Current()
 				i18n.Set(i18n.Chinese)
 				tester.pump()
@@ -212,6 +255,8 @@ func TestUILayoutSnapshots(t *testing.T) {
 			} else {
 				session.setSettingsSection("providers")
 			}
+			tester.pump()
+			save("detected-providers")
 			session.providerAddOpen, session.providerAddMode = true, "local"
 			tester.pump()
 			save("providers")
@@ -224,6 +269,11 @@ func TestUILayoutSnapshots(t *testing.T) {
 			session.loadDirs(project.Path)
 			tester.wait(t, 15*time.Second, func() bool { return !session.dirsBusy }, "folders")
 			save("folders")
+			if err := tester.tt.Click(i18n.T("Show hidden folders")); err != nil {
+				t.Fatal(err)
+			}
+			tester.pump()
+			save("folders-hidden")
 		})
 	}
 }

@@ -12,6 +12,50 @@ import (
 	"github.com/tk103331/roam/internal/i18n"
 )
 
+func TestUIDirsHiddenFolders(t *testing.T) {
+	_, ts, cfg := startEnv(t)
+	tester, session := startApp(t, ts, cfg, nil)
+	tester.wait(t, 15*time.Second, func() bool { return session.connected }, "connect")
+	root := t.TempDir()
+	hidden := filepath.Join(root, ".config")
+	for _, path := range []string{filepath.Join(root, "demo.app"), filepath.Join(hidden, ".nested")} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func() {
+		t.Helper()
+		session.newProjectPath = root
+		session.openDirs()
+		tester.wait(t, 5*time.Second, func() bool { return !session.dirsBusy }, "load folders")
+		if !tester.tt.HasText("demo.app") || tester.tt.HasText(".config") {
+			t.Fatalf("unexpected default listing: %v", tester.tt.Texts())
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tester.tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tester.pump()
+	}
+	open()
+	toggle := i18n.T("Show hidden folders")
+	click(toggle)
+	click(".config")
+	tester.wait(t, 5*time.Second, func() bool { return tester.tt.HasText(".nested") }, "browse hidden folders")
+	click(toggle)
+	if tester.tt.HasText(".nested") || !tester.tt.HasText(i18n.T("Parent folder")) {
+		t.Fatalf("unexpected filtered listing: %v", tester.tt.Texts())
+	}
+	click(toggle)
+	click(i18n.T("Use this folder"))
+	if session.newProjectPath != hidden {
+		t.Fatalf("selected %q, want %q", session.newProjectPath, hidden)
+	}
+	open()
+}
+
 // TestUIDirsBreadcrumbAndNewFolder walks the folder picker: the path it
 // shows and the folder it creates.
 func TestUIDirsBreadcrumbAndNewFolder(t *testing.T) {

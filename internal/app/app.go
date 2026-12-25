@@ -127,7 +127,7 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if desktop && active.panelVisible() && len(active.tabs) > 1 {
+	if desktop && active.panelVisible() && (len(active.tabs) > 1 || active.openTerminalCount() > 1) {
 		switch {
 		case c.Shortcut(ui.Ctrl, ui.KeyTab):
 			active.cycleSurface(1)
@@ -223,6 +223,7 @@ func (a *clientApp) shortcuts(c *ui.Context) {
 // view draws the manager's window: the connection screen until the
 // active environment answers, then its workspace.
 func (m *Manager) view(c *ui.Context) {
+	m.scheduleUpdateCheck(c)
 	a := m.active
 	// Android and iOS deliver the system back gesture as Escape, which the
 	// frame routes to an open menu or dialog first and to the window's
@@ -386,6 +387,7 @@ func (s *Session) desktopPaneWidths(width float32) (sidebar, conversation, panel
 func conversation(c *ui.Context, a *Session) {
 	ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
 		a.header(c)
+		a.updateBanner(c)
 		a.banner(c)
 		ui.Box(c).Fill().Clip().Children(func() {
 			a.content(c)
@@ -569,6 +571,7 @@ func welcome(c *ui.Context, s *Session) {
 								faint(c, project.Name, 12).MaxWidth(104).SingleLine().MinWidth(0)
 							}
 							faint(c, relativeTime(thread.UpdatedAt), 11.5).Shrink(0)
+							s.threadProviderIcon(c, thread.Provider)
 						}).OnClick(func() { s.selectThread(thread.ID) })
 					}
 				})

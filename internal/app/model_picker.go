@@ -60,7 +60,7 @@ func (s *Session) modelPicker(c *ui.Context, anchor ui.Element, provider, modelI
 		anchor.PopoverMenuButton(func(m *ui.Menu) {
 			for _, model := range models {
 				model := model
-				if m.Item(modelChoiceLabel(model, provider)).
+				if providerMenuItem(m, s.displayProvider(model.Provider), modelChoiceLabel(model, provider)).
 					Checked(model.ID == modelID && model.Provider == provider).
 					Disabled(!s.providerAvailable(model.Provider)).Chosen() {
 					choose(model)
@@ -152,6 +152,7 @@ func (s *Session) modelPicker(c *ui.Context, anchor ui.Element, provider, modelI
 							ui.Icon(c, lucide.Check()).FontSize(13).TextColor(t.Accent)
 						}
 					})
+					providerIcon(c, s.displayProvider(model.Provider), 16)
 					ui.Text(c, modelChoiceLabel(model, provider)).FontSize(12).SingleLine().MinWidth(0).Grow(1)
 				}).Height(rowHeight).Shrink(0).Padding(4, 8).Gap(6).Radius(6).KeepFocus().
 					Disabled(!s.providerAvailable(model.Provider)).Tooltip(model.ID + " · " + model.Provider)

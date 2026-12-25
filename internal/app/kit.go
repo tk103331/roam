@@ -2,6 +2,7 @@ package app
 
 import (
 	_ "embed"
+	"hash/crc32"
 	"runtime"
 	"strings"
 	"unicode"
@@ -148,39 +149,47 @@ func brandWordmark(c *ui.Context, size float32) ui.Element {
 	})
 }
 
-// projectPalette colors the small tiles that name a project in the
-// sidebar and the thread header.
-var projectPalette = []ui.Color{
-	ui.Hex("#2563eb"), ui.Hex("#7c3aed"), ui.Hex("#0891b2"),
-	ui.Hex("#16a34a"), ui.Hex("#d97706"), ui.Hex("#db2777"),
-	ui.Hex("#4f46e5"), ui.Hex("#0d9488"),
-}
-
-// projectColor picks a stable tile color from a project's name.
-func projectColor(name string) ui.Color {
-	hash := uint32(0)
+// Use the first two words' initials, or the first two letters of one word.
+func projectInitials(name string) string {
+	var first, second rune
+	start := true
 	for _, r := range name {
-		hash = hash*31 + uint32(r)
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			start = true
+			continue
+		}
+		switch {
+		case first == 0:
+			first = unicode.ToUpper(r)
+		case start:
+			return string([]rune{first, unicode.ToUpper(r)})
+		case second == 0:
+			second = unicode.ToUpper(r)
+		}
+		start = false
 	}
-	return projectPalette[hash%uint32(len(projectPalette))]
+	if first == 0 {
+		return "PR"
+	}
+	if second == 0 {
+		second = '·'
+	}
+	return string([]rune{first, second})
 }
 
-// projectTile is a project's initial on a colored rounded square, the
-// mark the sidebar and the thread header share.
+// Hash the full name so projects sharing initials can have different hues.
+// Fixed lightness keeps the white lettering legible across the hue range.
+func projectColor(name string) ui.Color {
+	hash := crc32.ChecksumIEEE([]byte(strings.TrimSpace(name)))
+	return ui.Oklch(0.52, 0.15, float32(hash%360))
+}
+
+// Small tiles need enough horizontal space for two full-width characters.
 func projectTile(c *ui.Context, name string, size float32) ui.Element {
-	label := strings.TrimSpace(name)
-	initial := ""
-	for _, r := range label {
-		initial = string(unicode.ToUpper(r))
-		break
-	}
-	if initial == "" {
-		initial = "?"
-	}
-	return ui.Box(c).Size(size, size).Radius(size * 0.28).
-		Background(projectColor(label)).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, initial).FontSize(size * 0.46).FontWeight(700).
-			TextColor(ui.Hex("#ffffff")).SingleLine()
+	font := max(float32(9), size*0.42)
+	return ui.Box(c).Size(max(size, 2*font+4), size).Radius(size * 0.28).
+		Background(projectColor(name)).Center().Shrink(0).Children(func() {
+		ui.Text(c, projectInitials(name)).FontSize(font).Bold().TextColor(ui.Hex("#ffffff")).SingleLine()
 	})
 }
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/tk103331/roam/internal/client"
 	"github.com/tk103331/roam/internal/i18n"
@@ -119,28 +120,75 @@ func TestUITerminalExitedShell(t *testing.T) {
 	if session.terminalHub.get(first) != attachedTerm || session.terminalBusy {
 		t.Fatal("switching tools detached the shell")
 	}
-	if err := tester.tt.Click(i18n.T("New terminal")); err != nil {
-		t.Fatal(err)
+	if _, ok := tester.tt.Access(i18n.T("Switch terminal")); ok {
+		t.Fatal("the terminal still has a second tab bar")
 	}
-	tester.wait(t, 10*time.Second, func() bool {
-		return len(session.terminals) == 2 && session.terminalSession.ID != first && !session.terminalBusy
-	}, "second shell")
-	second := session.terminalSession.ID
-	choose := func(label string) {
+	click := func(label string) {
 		t.Helper()
-		if err := tester.tt.Click(i18n.T("Switch terminal")); err != nil {
+		if err := tester.tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
+		tester.pump()
+	}
+	choose := func(label string) {
+		t.Helper()
 		if err := tester.tt.ChooseMenuItem(label); err != nil {
 			t.Fatal(err)
 		}
 		tester.pump()
 	}
-	choose(i18n.T("Terminal %d", 1))
+	click(i18n.T("Add surface"))
+	choose(i18n.T("New terminal"))
+	tester.wait(t, 10*time.Second, func() bool {
+		return len(session.terminals) == 2 && session.terminalSession.ID != first && !session.terminalBusy
+	}, "second shell")
+	second := session.terminalSession.ID
+	one, two := i18n.T("Terminal %d", 1), i18n.T("Terminal %d", 2)
+	session.closeSurface("files")
+	tester.tt = ui.NewTester((&clientApp{manager: tester.manager}).root, 800, 600)
+	tester.pump()
+	for _, title := range []string{one, two} {
+		button, found := tester.tt.Access(title)
+		closeButton, closeFound := tester.tt.Access(i18n.T("Close ") + title)
+		menu, menuFound := tester.tt.Access(i18n.T("Open tabs"))
+		if !found || !closeFound || !menuFound || button.Bounds.Y >= 44 || closeButton.Bounds.X+closeButton.Bounds.W > menu.Bounds.X {
+			t.Fatalf("%s does not fit in the panel header: %+v %+v %+v", title, button.Bounds, closeButton.Bounds, menu.Bounds)
+		}
+	}
+	tester.tt.Key(ui.Ctrl, ui.KeyTab)
+	tester.pump()
+	if session.terminalSession.ID != first {
+		t.Fatal("Ctrl+Tab did not cycle between terminals")
+	}
+	tester.tt.Key(ui.Ctrl|ui.Shift, ui.KeyTab)
+	tester.pump()
+	if session.terminalSession.ID != second {
+		t.Fatal("Ctrl+Shift+Tab did not return to the second terminal")
+	}
+	tester.tt.SetSize(1100, 760)
+	tester.pump()
+	click(i18n.T("Open tabs"))
+	choose(one)
 	if session.terminalSession.ID != first || session.terminalHub.get(first) != attachedTerm {
 		t.Fatal("switching shells replaced the original terminal")
 	}
-	choose(i18n.T("Terminal %d", 2))
+	click(i18n.T("Expand right panel"))
+	click(two)
+	if session.terminalSession.ID != second {
+		t.Fatal("clicking the second tab did not select its shell")
+	}
+	click(i18n.T("Close ") + two)
+	if _, alive := srv.Terminals.Get(second); !alive || session.terminalHub.get(second) != nil || session.terminalSession.ID != first {
+		t.Fatal("closing a terminal tab should detach just that shell")
+	}
+	click(i18n.T("Add surface"))
+	choose(i18n.T("Reopen") + " " + two)
+	if session.terminalSession.ID != second || len(session.terminals) != 2 {
+		t.Fatal("reopening a detached tab should reuse its shell")
+	}
+	if err := tester.tt.RightClick(two); err != nil {
+		t.Fatal(err)
+	}
 	choose(i18n.T("End shell"))
 	tester.wait(t, 10*time.Second, func() bool {
 		_, alive := srv.Terminals.Get(second)

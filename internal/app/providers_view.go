@@ -19,12 +19,15 @@ func providerSettingsCard(c *ui.Context, build func()) {
 
 // providerSettingsHeader names a configured provider with its enable
 // switch and its remove action.
-func providerSettingsHeader(c *ui.Context, name, detail string, enabled *bool, onEnabled func(), remove func()) {
+func providerSettingsHeader(c *ui.Context, p proto.Provider, detail string, enabled *bool, onEnabled func(), remove func()) {
 	t := c.Theme()
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-		ui.Column(c).Gap(1).Grow(1).MinWidth(140).Children(func() {
-			ui.Text(c, name).FontSize(13).FontWeight(600).TextColor(t.Text).SingleLine()
-			faint(c, detail, 10.5)
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Grow(1).MinWidth(140).Children(func() {
+			providerIcon(c, p, 22)
+			ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, p.Name).FontSize(13).FontWeight(600).TextColor(t.Text).SingleLine()
+				faint(c, detail, 10.5)
+			})
 		})
 		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 			if remove != nil {
@@ -33,7 +36,7 @@ func providerSettingsHeader(c *ui.Context, name, detail string, enabled *bool, o
 					ui.Text(c, i18n.T("Remove"))
 				}).OnClick(remove)
 			}
-			ui.Switch(c, enabled).Label(i18n.T("Enable ") + name)
+			ui.Switch(c, enabled).Label(i18n.T("Enable ") + p.Name)
 			onEnabled()
 		})
 	})
@@ -65,7 +68,9 @@ func (s *Session) providerSettingsSection(c *ui.Context) {
 					// The switch writes through enabled during the build;
 					// a change commits to the environment's settings.
 					enabled := configured.Enabled
-					providerSettingsHeader(c, configured.Name, detail, &enabled, func() {
+					p := target.displayProvider(configured.ID)
+					p.Name = configured.Name
+					providerSettingsHeader(c, p, detail, &enabled, func() {
 						if enabled != configured.Enabled {
 							target.updateProviderSettings(func(settings *proto.Settings) {
 								if index < len(settings.ACPProviders) {
@@ -194,10 +199,13 @@ func (s *Session) providerRegistryPanel(c *ui.Context) {
 						detail = agent.ID
 					}
 					ui.Column(c).Gap(6).Padding(8, 10).Radius(7).Border(1, t.Border).Children(func() {
-						ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
-							ui.Text(c, agent.Name).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
-							ui.Text(c, agent.Version+" · "+strings.Join(agent.Distributions, ", ")).
-								FontSize(10).Font("monospace").TextColor(t.TextMuted).SingleLine()
+						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+							providerIcon(c, proto.Provider{ID: agent.ID, Name: agent.Name, Icon: agent.Icon}, 22)
+							ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
+								ui.Text(c, agent.Name).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
+								ui.Text(c, agent.Version+" · "+strings.Join(agent.Distributions, ", ")).
+									FontSize(10).Font("monospace").TextColor(t.TextMuted).SingleLine()
+							})
 						})
 						ui.Text(c, detail).FontSize(10.5).FixedLineHeight(15).TextColor(t.TextMuted).MaxLines(3)
 						ui.Row(c).Wrap().Gap(4).Children(func() {

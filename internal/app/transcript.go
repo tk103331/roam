@@ -221,7 +221,7 @@ func (s *Session) transcript(c *ui.Context) {
 	}).Grow(1).FillWidth().Gap(14).Padding(24, padding, 16, padding).Justify(justify)
 }
 
-// transcriptJumpButton floats over the message stream's bottom corner
+// transcriptJumpButton floats at the bottom center of the message stream
 // when the reader has scrolled up, so one tap returns to the latest turn
 // and resumes following new output.
 func (s *Session) transcriptJumpButton(c *ui.Context) {
@@ -241,7 +241,7 @@ func (s *Session) transcriptJumpButton(c *ui.Context) {
 	b := ui.ButtonBase(c).Label(i18n.T("Jump to latest")).Tooltip(i18n.T("Jump to latest")).
 		Size(size, size).Radius(size/2).Padding(0).AlignItems(ui.Center).Justify(ui.Center).
 		Background(t.Accent).Shadow(0, 4, 14, 0, t.Text.Alpha(0.22)).
-		Absolute().Right(inset).Bottom(inset).Children(func() {
+		Absolute().Left(0).Right(0).MarginX(ui.Auto).Bottom(inset).Children(func() {
 		ui.Icon(c, lucide.ChevronDown()).FontSize(21).TextColor(t.AccentText)
 	})
 	if b.Clicked() {
@@ -847,7 +847,7 @@ func (s *Session) threadControlsMobile(c *ui.Context) {
 		label := s.modelDisplayName(thread.Provider, thread.Model)
 		modelButton := toolbarButton(c, "").Label(i18n.T("Choose model: ") + label).
 			Grow(1).MinWidth(0).MaxWidth(180).Tooltip(label).Children(func() {
-			ui.Icon(c, lucide.Cpu()).FontSize(13)
+			providerIcon(c, s.displayProvider(thread.Provider), 15)
 			ui.Text(c, shortModel(label)).FontSize(11.5).SingleLine().MinWidth(0).Grow(1)
 			ui.Icon(c, lucide.ChevronDown()).FontSize(10)
 		})

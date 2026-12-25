@@ -118,10 +118,6 @@ func (s *Session) threadStarters(c *ui.Context) bool {
 // workspace bar immediately above the message.
 func (s *Session) newThreadContext(c *ui.Context, newProject func()) {
 	project, _ := s.projectByID(s.newThreadProj)
-	projectLabel := i18n.T("Choose project")
-	if project.Name != "" {
-		projectLabel = project.Name
-	}
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		row := ui.Row(c).FillWidth().AlignItems(ui.Center)
 		if compact(c) {
@@ -130,7 +126,7 @@ func (s *Session) newThreadContext(c *ui.Context, newProject func()) {
 			row.Wrap().Gap(6)
 		}
 		row.Children(func() {
-			s.newThreadProjectPicker(c, projectLabel, newProject)
+			s.newThreadProjectPicker(c, project.Name, newProject)
 			if project.IsGit {
 				s.newThreadWorktreeChoice(c)
 			}
@@ -141,7 +137,8 @@ func (s *Session) newThreadContext(c *ui.Context, newProject func()) {
 	})
 }
 
-// Keep every selector reachable even when a project or branch name is long.
+// A nil icon uses the selected project's tile. Keep every selector reachable
+// even when a project or branch name is long.
 func workspaceChoice(c *ui.Context, icon *ui.SVG, label, value string) ui.Element {
 	t := c.Theme()
 	phone := compact(c)
@@ -153,10 +150,16 @@ func workspaceChoice(c *ui.Context, icon *ui.SVG, label, value string) ui.Elemen
 	}
 	width, _ := c.Size()
 	return b.Children(func() {
-		glyph := ui.Icon(c, icon).FontSize(14).Shrink(0)
+		if icon == nil {
+			projectTile(c, value, 18)
+		} else {
+			glyph := ui.Icon(c, icon).FontSize(14).Shrink(0)
+			if phone {
+				glyph.FontSize(15).TextColor(t.TextMuted)
+			}
+		}
 		name := ui.Text(c, value).FontSize(12).SingleLine().MinWidth(0).MaxWidth(160)
 		if phone {
-			glyph.FontSize(15).TextColor(t.TextMuted)
 			name.FontSize(12.5).FontWeight(500)
 		}
 		if !phone || width >= 360 {
@@ -168,8 +171,13 @@ func workspaceChoice(c *ui.Context, icon *ui.SVG, label, value string) ui.Elemen
 // newThreadProjectPicker is the workspace selector that opens the project
 // menu of a new thread.
 func (s *Session) newThreadProjectPicker(c *ui.Context, projectLabel string, newProject func()) {
+	var icon *ui.SVG
+	if projectLabel == "" {
+		projectLabel = i18n.T("Choose project")
+		icon = lucide.Folder()
+	}
 	label := i18n.T("Project: ") + projectLabel
-	button := workspaceChoice(c, lucide.Folder(), label, projectLabel).TextColor(c.Theme().Text).Tooltip(label)
+	button := workspaceChoice(c, icon, label, projectLabel).TextColor(c.Theme().Text).Tooltip(label)
 	button.PopoverMenuButton(func(m *ui.Menu) {
 		for _, project := range s.projects {
 			project := project
@@ -312,6 +320,7 @@ func (s *Session) newThreadControls(c *ui.Context) {
 	phone := compact(c)
 	tight := !phone && s.middleRoom(c) < 540
 	width, _ := c.Size()
+	iconOnly := phone && width < 360 || tight && s.middleRoom(c) < 320
 	choice := func(icon *ui.SVG, label, value string, limit float32, chevron bool) ui.Element {
 		b := toolbarButton(c, "").Label(label).MaxWidthPercent(100).MinWidth(0)
 		if phone {
@@ -320,7 +329,13 @@ func (s *Session) newThreadControls(c *ui.Context) {
 			b.Gap(4).Padding(4, 5).TextColor(c.Theme().Text).Tooltip(value)
 		}
 		return b.Children(func() {
-			if !phone && !tight {
+			if icon == nil {
+				providerIcon(c, s.displayProvider(s.newThreadProv), 15)
+				if iconOnly {
+					ui.Icon(c, lucide.ChevronDown()).FontSize(10).Shrink(0)
+					return
+				}
+			} else if !phone && !tight {
 				ui.Icon(c, icon).FontSize(13)
 			}
 			name := ui.Text(c, value).FontSize(11.5).SingleLine().MinWidth(0).MaxWidth(limit)
@@ -339,7 +354,7 @@ func (s *Session) newThreadControls(c *ui.Context) {
 			provider = "Claude"
 			modelName = strings.TrimPrefix(modelName, "Claude ")
 		}
-		agent := choice(lucide.Bot(), i18n.T("Agent")+" "+agentName, provider, 110, true)
+		agent := choice(nil, i18n.T("Agent")+" "+agentName, provider, 110, true).Tooltip(agentName)
 		if phone {
 			agent.MaxWidthPercent(40)
 		}
@@ -352,7 +367,7 @@ func (s *Session) newThreadControls(c *ui.Context) {
 				} else if !providerUsable(candidate) {
 					label += i18n.T(" (disabled)")
 				}
-				if m.Item(label).Checked(s.newThreadProv == candidate.ID).Disabled(!providerUsable(candidate)).Chosen() {
+				if providerMenuItem(m, candidate, label).Checked(s.newThreadProv == candidate.ID).Disabled(!providerUsable(candidate)).Chosen() {
 					s.newThreadProv = candidate.ID
 					s.newThreadModel = s.defaultProviderModel(candidate.ID)
 				}
@@ -391,12 +406,10 @@ func (s *Session) newThreadControls(c *ui.Context) {
 
 // newThreadAgentLabel names the agent a new thread starts.
 func (s *Session) newThreadAgentLabel() string {
-	for _, candidate := range s.providers {
-		if candidate.ID == s.newThreadProv {
-			return candidate.Name
-		}
+	if p := s.displayProvider(s.newThreadProv); p.Name != "" {
+		return p.Name
 	}
-	return "Agent"
+	return i18n.T("Agent")
 }
 
 // newThreadModelLabel names the model a new thread starts.

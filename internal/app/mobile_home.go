@@ -1,10 +1,8 @@
 package app
 
 import (
-	"hash/fnv"
 	"sort"
 	"strings"
-	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -71,6 +69,9 @@ func (s *Session) mobileHomeScreen(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Fill().Gap(8).Children(func() {
 		s.mobileHomeHeader(c)
+		if s.mobilePage == "threads" && !s.mobileThreadSearch {
+			s.updateBanner(c)
+		}
 		ui.Box(c).Grow(1).FillWidth().ClipY().Radius(24).Background(t.Background).Children(func() {
 			switch s.mobilePage {
 			case "prs":
@@ -281,19 +282,13 @@ func (s *Session) mobileThreadRow(c *ui.Context, row mobileThread) {
 	if strings.TrimSpace(title) == "" {
 		title = i18n.T("Untitled thread")
 	}
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(row.project.Name))
-	tints := []ui.Color{ui.RGB(0x75, 0x63, 0xd6), ui.RGB(0x17, 0x8e, 0xb0), ui.RGB(0xba, 0x59, 0xb5), ui.RGB(0x40, 0x94, 0x78)}
-	tint := tints[int(h.Sum32())%len(tints)]
 	titleColor := t.Text
 	if thread.Archived || thread.Settled {
 		titleColor = t.TextMuted
 	}
 	row_ := clickableRow(c, title, nil).AlignItems(ui.Start).Gap(10).MinHeight(78).Padding(12, 18).MinWidth(0)
 	row_.Children(func() {
-		ui.Column(c).Size(28, 28).Radius(8).Background(tint.Alpha(0.12)).Center().Children(func() {
-			ui.Text(c, projectInitials(row.project.Name)).FontSize(11).Bold().TextColor(tint)
-		})
+		projectTile(c, row.project.Name, 28)
 		ui.Column(c).Gap(6).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 				if session.threadUnread(thread) {
@@ -312,7 +307,11 @@ func (s *Session) mobileThreadRow(c *ui.Context, row mobileThread) {
 				if session.draftFor(thread.ID) != "" || len(session.attachmentDrafts[thread.ID]) > 0 {
 					text(c, i18n.T("Draft"), 12, t.Accent, 600).Shrink(0)
 				}
-				ui.Icon(c, lucide.Laptop()).FontSize(13).TextColor(t.TextMuted)
+				if thread.Provider != "" {
+					session.threadProviderIcon(c, thread.Provider)
+				} else {
+					ui.Icon(c, lucide.Laptop()).FontSize(13).TextColor(t.TextMuted)
+				}
 				ui.Text(c, subtitle).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
 			})
 		})
@@ -343,28 +342,6 @@ func (s *Session) mobileThreadRow(c *ui.Context, row mobileThread) {
 	row_.ContextMenu(func(m *ui.Menu) {
 		session.threadMenu(m, thread)
 	})
-}
-
-// projectInitials writes a project's first letters for its badge.
-func projectInitials(name string) string {
-	words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	var initials []rune
-	for _, word := range words {
-		initials = append(initials, []rune(word)[0])
-		if len(initials) == 2 {
-			break
-		}
-	}
-	if len(initials) == 1 {
-		letters := []rune(words[0])
-		if len(letters) > 1 {
-			initials = append(initials, letters[1])
-		}
-	}
-	if len(initials) == 0 {
-		return "PR"
-	}
-	return strings.ToUpper(string(initials))
 }
 
 // mobileComposeButton is the new-thread button of the phone's home.

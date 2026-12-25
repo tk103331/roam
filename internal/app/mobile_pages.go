@@ -180,6 +180,7 @@ func (s *Session) mobileUsagePage(c *ui.Context) {
 			var report proto.UsageReport
 			byDay := map[string]proto.UsageDay{}
 			byProvider := map[string]proto.UsageProvider{}
+			providerInfo := map[string]proto.Provider{}
 			busy, available, unavailable := false, 0, 0
 			for _, session := range s.mobileSessions(s.mobileUsageEnv) {
 				if !session.settingsConnectionReady() {
@@ -211,6 +212,9 @@ func (s *Session) mobileUsagePage(c *ui.Context) {
 					byDay[day.Date] = sum
 				}
 				for _, provider := range current.Providers {
+					if _, ok := providerInfo[provider.Provider]; !ok {
+						providerInfo[provider.Provider] = session.displayProvider(provider.Provider)
+					}
 					sum := byProvider[provider.Provider]
 					sum.Provider, sum.Runs, sum.Tokens, sum.Cost = provider.Provider, sum.Runs+provider.Runs, sum.Tokens+provider.Tokens, sum.Cost+provider.Cost
 					byProvider[provider.Provider] = sum
@@ -337,8 +341,9 @@ func (s *Session) mobileUsagePage(c *ui.Context) {
 						}
 						ui.Column(c).Padding(16).Gap(10).Children(func() {
 							ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-								ui.Text(c, providerName(provider.Provider)).FontSize(16).FontWeight(500).TextColor(t.Text)
-								ui.Spacer(c)
+								p := providerInfo[provider.Provider]
+								providerIcon(c, p, 20)
+								ui.Text(c, p.Name).FontSize(16).FontWeight(500).TextColor(t.Text).SingleLine().MinWidth(0).Grow(1)
 								ui.Text(c, amount).FontSize(16).TextColor(t.Text)
 							})
 							ui.Column(c).Height(4).Radius(2).Background(t.Border).Children(func() {
@@ -392,19 +397,6 @@ func (s *Session) mobileUsageLimits(c *ui.Context) {
 		ui.Icon(c, lucide.RefreshCw()).FontSize(15)
 		ui.Text(c, i18n.T("Refresh"))
 	}).OnClick(s.loadMobileUsage)
-}
-
-// providerName names a provider the usage page shows.
-func providerName(id string) string {
-	switch strings.ToLower(id) {
-	case "claude":
-		return "Claude Code"
-	case "codex":
-		return "Codex"
-	case "opencode":
-		return "OpenCode"
-	}
-	return id
 }
 
 // settingsSectionSaves is whether a section's page shows a save button.

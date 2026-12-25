@@ -345,6 +345,9 @@ func (s *Session) beginSettingsDraft() {
 	s.settingsDraft = st
 	s.loadProviderTextDraft(st)
 	s.settingsTitle = st.Title
+	if isDefaultEnvironmentTitle(st.Title) {
+		s.settingsTitle = s.defaultEnvironmentTitle()
+	}
 }
 
 func (s *Session) selectSettingsEnvironment(id string) {
@@ -391,7 +394,6 @@ func (s *Session) saveTargetSettings(target *Session) {
 	}
 	target.syncProviderTextDraft()
 	st := target.settingsDraft
-	st.Title = target.settingsTitle
 	s.settingsSaveBusy = true
 	s.settingsSaveErr = ""
 	var saved proto.Settings

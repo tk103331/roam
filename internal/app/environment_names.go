@@ -26,6 +26,19 @@ func environmentHost(p client.EnvironmentProfile) string {
 	return ""
 }
 
+func isDefaultEnvironmentTitle(title string) bool {
+	title = strings.TrimSpace(title)
+	return title == "" || strings.EqualFold(title, "Roam") || strings.EqualFold(title, "T3Go")
+}
+
+// Use the execution host, never the client machine or a local profile alias.
+func (s *Session) defaultEnvironmentTitle() string {
+	if host := strings.TrimSpace(s.profile.Hostname); environment.UsableName(host) {
+		return host
+	}
+	return proto.DefaultSettings().Title
+}
+
 func environmentBaseName(p client.EnvironmentProfile) string {
 	if alias := strings.TrimSpace(p.Alias); environment.UsableName(alias) {
 		return alias
@@ -34,8 +47,7 @@ func environmentBaseName(p client.EnvironmentProfile) string {
 	if !environment.UsableName(hostname) {
 		hostname = ""
 	}
-	if name := strings.TrimSpace(p.Name); environment.UsableName(name) &&
-		!strings.EqualFold(name, "Roam") && !strings.EqualFold(name, "T3Go") {
+	if name := strings.TrimSpace(p.Name); environment.UsableName(name) && !isDefaultEnvironmentTitle(name) {
 		// An environment without a title can still carry its connection URL
 		// as the profile name.
 		if u, err := url.Parse(name); err == nil && u.Host != "" {

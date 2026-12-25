@@ -1205,6 +1205,7 @@ func (s *Session) resetTerminals() {
 	s.terminalHub.close()
 	s.terminalBusy, s.terminalErr = false, ""
 	s.terminalSession, s.terminals = proto.TerminalSession{}, nil
+	s.detachedTerminals = nil
 }
 
 // Serialize shell changes and discard replies from a previous attachment,
@@ -1254,6 +1255,7 @@ func (s *Session) openTerminal() {
 		return nil
 	}, func() {
 		s.terminals, s.terminalSession = sessions, active
+		s.revealTab = true
 	})
 }
 
@@ -1300,12 +1302,40 @@ func (s *Session) newTerminal() {
 	}, func() {
 		s.terminals = append(s.terminals, session)
 		s.terminalSession = session
+		s.revealTab = true
 	})
 }
 
+// Closing a tab only detaches the client. Keep the shell in the list so
+// the panel's add menu can reattach it while other terminals are open.
+func (s *Session) detachTerminal(id string) {
+	if s.detachedTerminals == nil {
+		s.detachedTerminals = make(map[string]bool)
+	}
+	s.detachedTerminals[id] = true
+	s.terminalHub.closeSession(id)
+	if s.terminalSession.ID != id {
+		return
+	}
+	s.terminalSession = proto.TerminalSession{}
+	pastClosed := false
+	for _, term := range s.terminals {
+		if term.ID == id {
+			pastClosed = true
+		}
+		if s.detachedTerminals[term.ID] {
+			continue
+		}
+		s.terminalSession = term
+		if pastClosed {
+			break
+		}
+	}
+	s.revealTab = true
+}
+
 // endTerminal is an explicit request to remove a shell on the server.
-func (s *Session) endTerminal(restart bool) {
-	old := s.terminalSession.ID
+func (s *Session) endTerminal(old string, restart bool) {
 	i := slices.IndexFunc(s.terminals, func(t proto.TerminalSession) bool { return t.ID == old })
 	if i < 0 {
 		return
@@ -1313,19 +1343,18 @@ func (s *Session) endTerminal(restart bool) {
 	s.terminalAction(func(ctx context.Context, c *client.Client) error {
 		return c.CloseTerminal(ctx, old)
 	}, func() {
-		s.terminalHub.closeSession(old)
+		s.detachTerminal(old)
+		delete(s.detachedTerminals, old)
 		s.terminals = slices.Delete(s.terminals, i, i+1)
-		s.terminalSession = proto.TerminalSession{}
-		if len(s.terminals) > 0 {
-			s.terminalSession = s.terminals[min(i, len(s.terminals)-1)]
-		}
 		if restart {
 			s.newTerminal()
+		} else if s.terminalSession.ID == "" {
+			s.closeSurface("terminal")
 		}
 	})
 }
 
-func (s *Session) restartTerminal() { s.endTerminal(true) }
+func (s *Session) restartTerminal() { s.endTerminal(s.terminalSession.ID, true) }
 
 // goBrowser opens a URL in the right panel's web view.
 func (s *Session) goBrowser(raw string) {
@@ -1393,12 +1422,6 @@ func (s *Session) openSurface(name string) {
 		s.loadDevices()
 	case "chat", "sidechat":
 		s.openSideChat()
-	}
-}
-
-func (s *Session) cycleSurface(step int) {
-	if i := slices.Index(s.tabs, s.surface); i >= 0 {
-		s.openSurface(s.tabs[(i+step+len(s.tabs))%len(s.tabs)])
 	}
 }
 

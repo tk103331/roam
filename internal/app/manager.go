@@ -28,6 +28,7 @@ type Manager struct {
 	// appearance is the client's shared theme preference, copied into
 	// every session it creates.
 	appearance clientAppearance
+	updates    updateState
 
 	profiles  []client.EnvironmentProfile
 	current   string
@@ -194,6 +195,9 @@ func (m *Manager) newSession(p client.EnvironmentProfile) *Session {
 }
 
 func (m *Manager) start() {
+	if mygo.Updater.Enabled() {
+		m.updates.check = mygo.Updater.Check
+	}
 	for _, p := range m.profiles {
 		m.sessions[p.ID] = m.newSession(p)
 	}

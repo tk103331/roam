@@ -657,7 +657,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	settings := s.Service.Settings(ctx)
 	serverVersion := strings.TrimSpace(s.Config.Version)
 	if serverVersion == "" {
-		serverVersion = "0.2.0-dev"
+		serverVersion = "0.2.1-dev"
 	}
 	writeJSON(w, 200, proto.State{
 		Version: proto.ProtocolVersion, Seq: seq, ServerID: s.ID, Name: settings.Title, Hostname: s.Hostname, System: s.System,
