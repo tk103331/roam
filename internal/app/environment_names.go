@@ -28,7 +28,7 @@ func environmentHost(p client.EnvironmentProfile) string {
 
 func isDefaultEnvironmentTitle(title string) bool {
 	title = strings.TrimSpace(title)
-	return title == "" || strings.EqualFold(title, "Roam") || strings.EqualFold(title, "T3Go")
+	return title == "" || strings.EqualFold(title, "Roam")
 }
 
 // Use the execution host, never the client machine or a local profile alias.

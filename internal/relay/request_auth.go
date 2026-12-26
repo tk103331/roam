@@ -15,12 +15,9 @@ const (
 	HeaderRelaySignature   = "X-Roam-Relay-Signature"
 )
 
-// RelayRequestHeaders reads the current header set or the complete legacy set.
+// RelayRequestHeaders reads the Roam relay authentication headers.
 func RelayRequestHeaders(h http.Header) (environment, timestamp, signature string) {
-	if h.Get(HeaderRelayEnvironment) != "" || h.Get(HeaderRelayTimestamp) != "" || h.Get(HeaderRelaySignature) != "" {
-		return strings.TrimSpace(h.Get(HeaderRelayEnvironment)), strings.TrimSpace(h.Get(HeaderRelayTimestamp)), strings.TrimSpace(h.Get(HeaderRelaySignature))
-	}
-	return strings.TrimSpace(h.Get("X-T3Go-Relay-Environment")), strings.TrimSpace(h.Get("X-T3Go-Relay-Timestamp")), strings.TrimSpace(h.Get("X-T3Go-Relay-Signature"))
+	return strings.TrimSpace(h.Get(HeaderRelayEnvironment)), strings.TrimSpace(h.Get(HeaderRelayTimestamp)), strings.TrimSpace(h.Get(HeaderRelaySignature))
 }
 
 // SignRelayRequest authenticates a hub-originated request to its environment.

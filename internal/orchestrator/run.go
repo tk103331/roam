@@ -690,8 +690,7 @@ func (s *Service) RestoreRun(ctx context.Context, threadID, runID string) (proto
 	if ref == "" {
 		return proto.GitStatus{}, "", fmt.Errorf("no checkpoint for this run")
 	}
-	if !strings.HasPrefix(ref, "refs/roam/checkpoints/"+threadID+"/") &&
-		!strings.HasPrefix(ref, "refs/t3go/checkpoints/"+threadID+"/") {
+	if !strings.HasPrefix(ref, "refs/roam/checkpoints/"+threadID+"/") {
 		return proto.GitStatus{}, "", fmt.Errorf("that checkpoint belongs to another thread")
 	}
 	dir := s.ThreadDir(ctx, t)

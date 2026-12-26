@@ -38,12 +38,9 @@ type Config struct {
 	ParentPID int
 }
 
-// Env returns a Roam setting, falling back to the original variable name.
+// Env returns the value of a ROAM_ environment variable.
 func Env(name string) string {
-	if value := strings.TrimSpace(os.Getenv("ROAM_" + name)); value != "" {
-		return value
-	}
-	return strings.TrimSpace(os.Getenv("T3GO_" + name))
+	return strings.TrimSpace(os.Getenv("ROAM_" + name))
 }
 
 // HomeDir chooses the configured directory or the default for this installation.
@@ -55,14 +52,7 @@ func HomeDir() string {
 	if err != nil {
 		return ".roam"
 	}
-	dir := filepath.Join(home, ".roam")
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		legacy := filepath.Join(home, ".t3go")
-		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
-			return legacy
-		}
-	}
-	return dir
+	return filepath.Join(home, ".roam")
 }
 
 // Load resolves the environment's paths and token.
@@ -130,14 +120,7 @@ func UploadsDir(home string) string { return filepath.Join(home, "uploads") }
 
 // DBPath is the environment's SQLite file.
 func DBPath(home string) string {
-	path := filepath.Join(home, "roam.sqlite")
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		legacy := filepath.Join(home, "t3go.sqlite")
-		if _, err := os.Stat(legacy); err == nil {
-			return legacy
-		}
-	}
-	return path
+	return filepath.Join(home, "roam.sqlite")
 }
 
 // DataDirName is the app's directory name on each platform's data path.

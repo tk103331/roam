@@ -78,7 +78,7 @@ func New(baseURL, token string) *Client {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
-// ParsePairing reads a Roam pairing link, including links from older clients.
+// ParsePairing reads a roam://pair link.
 func ParsePairing(raw string) (baseURL, token string, ok bool) {
 	u, err := parsePairingURL(strings.TrimSpace(raw))
 	if err != nil {
@@ -88,7 +88,7 @@ func ParsePairing(raw string) (baseURL, token string, ok bool) {
 }
 
 func hasPairingScheme(raw string) bool {
-	return strings.HasPrefix(raw, "roam://") || strings.HasPrefix(raw, "t3go://")
+	return strings.HasPrefix(raw, "roam://")
 }
 
 func parsePairingURL(raw string) (*url.URL, error) {

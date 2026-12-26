@@ -129,7 +129,7 @@ func TestUIAccountEnvironmentInformation(t *testing.T) {
 		User: proto.RelayUser{Email: "test@example.com"},
 	}
 	m.accountEnvs = []client.RelayEnvironment{
-		{EnvironmentID: profile.ID, Name: "T3Go", Online: false, DirectURLs: []string{ts.URL, ts.URL}},
+		{EnvironmentID: profile.ID, Name: "Roam", Online: false, DirectURLs: []string{ts.URL, ts.URL}},
 		{EnvironmentID: "unconnected-environment", Name: "Remote workstation", Online: true},
 	}
 	session.openSettings()

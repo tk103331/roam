@@ -22,7 +22,7 @@ fi
 mkdir -p "$release"
 # Start clean: an older version's artifacts and checksums must not ride
 # along into this release or its upload.
-rm -f "$release"/Roam-* "$release"/T3Go-* "$release"/SHA256SUMS
+rm -f "$release"/Roam-* "$release"/SHA256SUMS
 
 # package copies a built file into the release under its published name.
 package() {

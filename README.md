@@ -97,16 +97,15 @@ Shortcuts (use `Ctrl` outside Apple platforms):
 
 Use the sidebar filter to combine a project with a status such as Unread or Drafts. With a project selected, `⌘N` opens a new thread in that project and environment. The Drafts filter also searches unsent text and attachment names.
 
-## Upgrading to Roam
+## Migrating an older installation
 
-Install Roam manually the first time. Existing pairing links continue to work.
-Roam reuses an existing server directory and database when the Roam paths do not
-yet exist. The client no longer imports environments, drafts or settings saved by the
-old T3Go client. Add each environment again with its pairing link or Relay
-account.
-
-For Relay account access, upgrade the environment servers before the Relay hub
-so they can read the new `X-Roam-Relay-*` headers.
+Roam reads `ROAM_*` settings and opens `roam.sqlite` in the configured data
+directory. If your server still uses older names, stop it and back up the entire
+directory before upgrading. Set `ROAM_HOME` to the directory you want to keep
+and rename the database and any matching `-wal` and `-shm` files together.
+Never overwrite an existing Roam database. Reconnect clients using a fresh
+`roam://pair` link or your Relay account. Both ends of a Relay connection must
+support `X-Roam-Relay-*` headers.
 
 ## Remote access
 

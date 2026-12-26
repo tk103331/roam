@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Removed support for pre-Roam environment variables, data paths, pairing schemes, server names, Relay headers and checkpoint references. Back up older server data and migrate it to `roam.sqlite` before upgrading. Existing Roam installations keep their current paths.
+
 ## 0.2.1
 
 - Desktop installations that support signed updates check at launch and every six hours. Open the workspace reminder to review and install an update, or dismiss it for the rest of the session.
@@ -28,7 +30,7 @@
 - Fixed Access offering "Connect Relay" again after the account removed this computer from Relay, instead of showing a route that retries forever. The environment now accepts an explicit re-registration from that button.
 - Renamed published installers from `Roam-mygo-<version>-<target>` to `Roam-<version>-<target>`, and publish the checksum file as `SHA256SUMS`.
 - Added `--relay-only` for hosts that only relay. It implies `--no-agent` and refuses environment routes with 403 `relay-only`, keeping relay accounts, discovery, tunnels, health and the `--web` site.
-- Removed the client-side compatibility layer for pre-Roam storage. Environments, drafts and settings saved by the old T3Go client are no longer imported; pair each environment again. Server data directories and databases are still reused, and existing pairing links keep working.
+- Removed the client-side compatibility layer for pre-Roam storage. Users had to pair each environment again because the client no longer imported saved environments, drafts or settings. This release still reused server data directories, databases and pairing links.
 - Removed the external orchestration RPC, discovery, OAuth exchange and legacy attachment endpoints. Use the [Roam API](docs/api.md) for workspace operations and event streams. The local session check now returns only `authenticated`.
 
 ## 0.1.0

@@ -39,7 +39,6 @@ fi
 
 mkdir -p "$resources"
 rm -f "$resources/roam-server" "$resources/roam-server.exe"
-rm -f "$resources/t3go" "$resources/t3go.exe" "$resources/t3go-server" "$resources/t3go-server.exe"
 # A phone talks to an environment; it never runs one. MyGo copies the
 # resources directory into every platform's app.
 if [ -n "$server_os" ]; then

@@ -61,7 +61,7 @@ func fetchLocalServerHealth(baseURL string) (localServerHealth, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&h); err != nil {
 		return h, err
 	}
-	if !h.OK || (h.Name != "roam" && h.Name != "t3go") {
+	if !h.OK || h.Name != "roam" {
 		return h, errors.New("not a Roam environment server")
 	}
 	return h, nil

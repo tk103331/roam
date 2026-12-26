@@ -37,11 +37,12 @@ func newTestClient(t *testing.T) (*Client, *server.Server) {
 }
 
 func TestParsePairing(t *testing.T) {
-	for _, scheme := range []string{"roam", "t3go"} {
-		address, token, ok := ParsePairing(scheme + "://pair?url=http://127.0.0.1:4870&token=abc")
-		if !ok || address != "http://127.0.0.1:4870" || token != "abc" {
-			t.Fatalf("%s pair = %q %q %v", scheme, address, token, ok)
-		}
+	address, token, ok := ParsePairing("roam://pair?url=http://127.0.0.1:4870&token=abc")
+	if !ok || address != "http://127.0.0.1:4870" || token != "abc" {
+		t.Fatalf("pair = %q %q %v", address, token, ok)
+	}
+	if _, _, ok := ParsePairing("other://pair?url=http://127.0.0.1:4870&token=abc"); ok {
+		t.Fatal("accepted an unrelated pairing scheme")
 	}
 	c := New("roam://pair?url=example.test:4870&token=abc", "")
 	if c.BaseURL != "http://example.test:4870" || c.Token != "abc" {
