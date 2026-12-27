@@ -13,6 +13,20 @@ An environment owns projects, threads and runs, and launches Claude Code,
 Codex CLI or OpenCode as local agent processes. The client sends actions over
 HTTP and receives streamed updates over SSE or WebSocket.
 
+## Screenshots
+
+Screenshots use a demo workspace with fictional projects and conversations.
+
+![Roam desktop workspace with a thread and its working-tree diff](docs/screenshots/desktop-workspace.png)
+
+| Files and code | Git graph |
+| --- | --- |
+| ![File panel with syntax-highlighted code](docs/screenshots/desktop-files.png) | ![Git graph with branches and commits](docs/screenshots/desktop-git-graph.png) |
+
+| Mobile thread list | Mobile thread |
+| --- | --- |
+| <img src="docs/screenshots/mobile-chat-list.png" width="260" alt="Roam thread list on a phone"> | <img src="docs/screenshots/mobile-chat.png" width="260" alt="Roam thread view on a phone"> |
+
 ## Highlights
 
 - **Environments** — saved connections, LAN direct connections first, Relay

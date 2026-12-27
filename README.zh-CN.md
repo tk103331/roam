@@ -13,6 +13,20 @@ Roam 是跨设备的编码 Agent 工作区，提供 Go 环境服务、基于
 OpenCode 作为本地 agent 进程跑起来。客户端通过 HTTP 发送动作，通过 SSE 或
 WebSocket 接收流式事件。
 
+## 界面截图
+
+截图使用虚构的演示项目与对话。
+
+![Roam 桌面工作区：线程与工作区 Diff](docs/screenshots/desktop-workspace.png)
+
+| 文件与代码 | Git graph |
+| --- | --- |
+| ![带语法高亮的文件面板](docs/screenshots/desktop-files.png) | ![带分支与提交的 Git graph](docs/screenshots/desktop-git-graph.png) |
+
+| 手机会话列表 | 手机会话界面 |
+| --- | --- |
+| <img src="docs/screenshots/mobile-chat-list.png" width="260" alt="手机上的 Roam 会话列表"> | <img src="docs/screenshots/mobile-chat.png" width="260" alt="手机上的 Roam 会话界面"> |
+
 ## 主要能力
 
 - **环境与 Relay** — 保存的连接、局域网直连优先、跨网络中继回退、出站隧道、
